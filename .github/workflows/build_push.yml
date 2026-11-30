@@ -187,6 +187,7 @@ jobs:
           TMDB_API: ${{ secrets.TMDB_API }}
           WYZIE_API: ${{ secrets.WYZIE_API }}
         run: |
+          chmod +x ./gradlew
           ./gradlew $MODULES
 
       - name: Upload APKs (${{ matrix.chunk.number }})
