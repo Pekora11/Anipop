@@ -6,12 +6,14 @@ plugins {
 
 yuzono {
     name = "Doramasflix Anipop"
-    versionCode = 8
+    versionCode = 9
     contentWarning = ContentWarning.SAFE
     libVersion = "14"
 
     source {
         lang = "es"
+        name = "Doramasflix"
+        id = 2319452570504304414L
         baseUrl = "https://doramasflix.in"
         versionId = 2
     }
