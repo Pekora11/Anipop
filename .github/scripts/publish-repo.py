@@ -128,11 +128,11 @@ for directory, keep in referenced.items():
             file.unlink()
 
 index = index_pb2.Index(
-    name="Yūzōnō",
-        badgeLabel="Yū",
-        signingKey="cbec121aa82ebb02aaa73806992e0368a97d47b5451ed6524816d03084c45905",
+    name="Anipop",
+        badgeLabel="AP",
+        signingKey="fb94cbe288e9bfe4be6e7748a08dbc46a1466c2d4eb59c5b818d1ddb070ffcaf",
         contact=index_pb2.Contact(
-            website="https://yuzono.github.io", discord="https://discord.gg/85MZhUX688"
+            website="https://github.com/Pekora11/Anipop", discord=""
     ),
     extensionList=index_pb2.ExtensionList(extensions=all_extensions),
 )
