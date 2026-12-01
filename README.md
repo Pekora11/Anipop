@@ -24,4 +24,4 @@ Este repositorio contiene el código fuente y la infraestructura multi-módulo p
 * O copia y pega la siguiente URL en la sección de repositorios de extensiones de tu aplicación:
 
 ```html
-[https://raw.githubusercontent.com/Pekora11/Anipop-repo/repo/index.min.json](https://raw.githubusercontent.com/Pekora11/Anipop-repo/repo/index.min.json)
+[https://raw.githubusercontent.com/Pekora11/Anipop-repo/repo/index.min.json]
