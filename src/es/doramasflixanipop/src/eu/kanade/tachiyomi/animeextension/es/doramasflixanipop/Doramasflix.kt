@@ -1,13 +1,6 @@
 ﻿package eu.kanade.tachiyomi.animeextension.es.doramasflixanipop
 
 import android.util.Base64
-import eu.kanade.tachiyomi.animesource.model.AnimeFilter
-import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
-import eu.kanade.tachiyomi.animesource.model.AnimesPage
-import eu.kanade.tachiyomi.animesource.model.SAnime
-import eu.kanade.tachiyomi.animesource.model.SEpisode
-import eu.kanade.tachiyomi.animesource.model.Video
-import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import aniyomi.lib.burstcloudextractor.BurstCloudExtractor
 import aniyomi.lib.dailymotionextractor.DailymotionExtractor
 import aniyomi.lib.doodextractor.DoodExtractor
@@ -24,6 +17,13 @@ import aniyomi.lib.uqloadextractor.UqloadExtractor
 import aniyomi.lib.vidhideextractor.VidHideExtractor
 import aniyomi.lib.vudeoextractor.VudeoExtractor
 import aniyomi.lib.youruploadextractor.YourUploadExtractor
+import eu.kanade.tachiyomi.animesource.model.AnimeFilter
+import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
+import eu.kanade.tachiyomi.animesource.model.AnimesPage
+import eu.kanade.tachiyomi.animesource.model.SAnime
+import eu.kanade.tachiyomi.animesource.model.SEpisode
+import eu.kanade.tachiyomi.animesource.model.Video
+import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
 import keiyoushi.annotation.Source
@@ -75,8 +75,7 @@ abstract class Doramasflix : AnimeHttpSource() {
 
     // ============================== Popular ===============================
 
-    override suspend fun getPopularAnime(page: Int): AnimesPage =
-        fetchPage(page, "", getFilterList(), SORT_POPULAR)
+    override suspend fun getPopularAnime(page: Int): AnimesPage = fetchPage(page, "", getFilterList(), SORT_POPULAR)
 
     override fun popularAnimeRequest(page: Int): Request = throw UnsupportedOperationException()
 
@@ -84,8 +83,7 @@ abstract class Doramasflix : AnimeHttpSource() {
 
     // =============================== Latest ===============================
 
-    override suspend fun getLatestUpdates(page: Int): AnimesPage =
-        fetchPage(page, "", getFilterList(), SORT_LATEST)
+    override suspend fun getLatestUpdates(page: Int): AnimesPage = fetchPage(page, "", getFilterList(), SORT_LATEST)
 
     override fun latestUpdatesRequest(page: Int): Request = throw UnsupportedOperationException()
 
@@ -99,8 +97,7 @@ abstract class Doramasflix : AnimeHttpSource() {
         filters: AnimeFilterList,
     ): AnimesPage = fetchPage(page, query, filters, SORT_POPULAR)
 
-    override fun searchAnimeRequest(page: Int, query: String, filters: AnimeFilterList): Request =
-        throw UnsupportedOperationException()
+    override fun searchAnimeRequest(page: Int, query: String, filters: AnimeFilterList): Request = throw UnsupportedOperationException()
 
     override fun searchAnimeParse(response: Response): AnimesPage = throw UnsupportedOperationException()
 
@@ -111,10 +108,11 @@ abstract class Doramasflix : AnimeHttpSource() {
         TypeFilter(),
     )
 
-    private class TypeFilter : AnimeFilter.Select<String>(
-        "Tipo",
-        arrayOf("Doramas", "Películas", "Variedades"),
-    )
+    private class TypeFilter :
+        AnimeFilter.Select<String>(
+            "Tipo",
+            arrayOf("Doramas", "Películas", "Variedades"),
+        )
 
     // Aniyomi usa estos métodos para "Abrir en WebView". La URL interna de la
     // extensión es una referencia (tipo|slug|id), no una URL navegable.
@@ -270,8 +268,7 @@ abstract class Doramasflix : AnimeHttpSource() {
         return items to hasNext
     }
 
-    private fun parseEpisodeNumber(title: String): Float =
-        EPISODE_NUMBER_REGEX.find(title)?.groupValues?.getOrNull(2)?.toFloatOrNull() ?: 0F
+    private fun parseEpisodeNumber(title: String): Float = EPISODE_NUMBER_REGEX.find(title)?.groupValues?.getOrNull(2)?.toFloatOrNull() ?: 0F
 
     override fun episodeListRequest(anime: SAnime): Request = throw UnsupportedOperationException()
 
@@ -300,118 +297,120 @@ abstract class Doramasflix : AnimeHttpSource() {
         // Los servidores se resuelven en paralelo: Primeload/Byse pueden tardar
         // decenas de segundos y, en serie, bloqueaban al resto (lista vacía).
         coroutineScope {
-        links.map { link -> async(Dispatchers.IO) {
-            val rawUrl = link.url
-            val server = link.server
-            val lang = languageLabel(link.lang)
-            val subs = link.subtitles.joinToString("/")
-                .takeIf(String::isNotBlank)
-                ?.let { " [Sub $it]" }
-                .orEmpty()
-            val prefix = "$lang$subs · "
+            links.map { link ->
+                async(Dispatchers.IO) {
+                    val rawUrl = link.url
+                    val server = link.server
+                    val lang = languageLabel(link.lang)
+                    val subs = link.subtitles.joinToString("/")
+                        .takeIf(String::isNotBlank)
+                        ?.let { " [Sub $it]" }
+                        .orEmpty()
+                    val prefix = "$lang$subs · "
 
-            runCatching {
-                val embedUrl = decodeEmbedUrl(rawUrl)
-                val host = embedUrl.toHttpUrl().host
-                val found = when (server) {
-                    "1230" -> VoeNewExtractor(client, json).videosFromUrl(embedUrl, prefix)
-                    "7286" -> DoodExtractor(client).videosFromUrl(embedUrl, prefix + "Dood")
-                    "958695" -> ByseExtractor(client, json).videosFromUrl(embedUrl, prefix + "Filemoon")
-                    "4721" -> PrimeloadExtractor(client, json).videosFromUrl(embedUrl, prefix)
-                    "38585" -> videosFromStreamwish(embedUrl, prefix)
-                    "576857" -> VidHideExtractor(client, embedHeaders)
-                        .videosFromUrl(embedUrl) { "$prefix$it" }
-                    "0807" -> StreamlareExtractor(client).videosFromUrl(embedUrl, prefix)
-                    "55532" -> VudeoExtractor(client).videosFromUrl(embedUrl, prefix)
-                    "85740" -> DailymotionExtractor(client, embedHeaders).videosFromUrl(embedUrl, prefix)
-                    "14463" -> UpstreamExtractor(client).videosFromUrl(embedUrl, prefix)
-                    "1234" -> Mp4uploadExtractor(client).videosFromUrl(embedUrl, embedHeaders, prefix)
-                    "1233" -> UqloadExtractor(client).videosFromUrl(embedUrl, prefix)
-                    "8309" -> StreamTapeExtractor(client).videosFromUrl(embedUrl, prefix)
-                    "3889" -> MixDropExtractor(client).videosFromUrl(embedUrl, prefix = prefix)
-                    "1113" -> OkruExtractor(client).videosFromUrl(embedUrl, prefix)
-                    else -> when {
-                        host.contains("do7go") || host.contains("dood") ->
-                            DoodExtractor(client).videosFromUrl(embedUrl, prefix + "Dood")
-
-                        host.contains("voe") ->
-                            VoeNewExtractor(client, json).videosFromUrl(embedUrl, prefix)
-
-                        host.contains("byse") ->
-                            ByseExtractor(client, json).videosFromUrl(embedUrl, prefix + "Filemoon")
-
-                        host.contains("filemoon") || host.contains("moonplayer") ->
-                            FilemoonExtractor(client).videosFromUrl(embedUrl, prefix, embedHeaders)
-
-                        host.contains("primeload") ->
-                            PrimeloadExtractor(client, json).videosFromUrl(embedUrl, prefix)
-
-                        host.contains("vudeo") ->
-                            VudeoExtractor(client).videosFromUrl(embedUrl, prefix)
-
-                        host.contains("mixdrop") || host.contains("mxdrop") ->
-                            MixDropExtractor(client).videosFromUrl(embedUrl, prefix = prefix)
-
-                        host.contains("ghbrisk") ->
-                            videosFromStreamwish(embedUrl, prefix)
-
-                        host.contains("streamwish") || host.contains("wishembed") ||
-                            host.contains("strwish") || host.contains("filelions") ->
-                            StreamWishExtractor(client, embedHeaders)
+                    runCatching {
+                        val embedUrl = decodeEmbedUrl(rawUrl)
+                        val host = embedUrl.toHttpUrl().host
+                        val found = when (server) {
+                            "1230" -> VoeNewExtractor(client, json).videosFromUrl(embedUrl, prefix)
+                            "7286" -> DoodExtractor(client).videosFromUrl(embedUrl, prefix + "Dood")
+                            "958695" -> ByseExtractor(client, json).videosFromUrl(embedUrl, prefix + "Filemoon")
+                            "4721" -> PrimeloadExtractor(client, json).videosFromUrl(embedUrl, prefix)
+                            "38585" -> videosFromStreamwish(embedUrl, prefix)
+                            "576857" -> VidHideExtractor(client, embedHeaders)
                                 .videosFromUrl(embedUrl) { "$prefix$it" }
+                            "0807" -> StreamlareExtractor(client).videosFromUrl(embedUrl, prefix)
+                            "55532" -> VudeoExtractor(client).videosFromUrl(embedUrl, prefix)
+                            "85740" -> DailymotionExtractor(client, embedHeaders).videosFromUrl(embedUrl, prefix)
+                            "14463" -> UpstreamExtractor(client).videosFromUrl(embedUrl, prefix)
+                            "1234" -> Mp4uploadExtractor(client).videosFromUrl(embedUrl, embedHeaders, prefix)
+                            "1233" -> UqloadExtractor(client).videosFromUrl(embedUrl, prefix)
+                            "8309" -> StreamTapeExtractor(client).videosFromUrl(embedUrl, prefix)
+                            "3889" -> MixDropExtractor(client).videosFromUrl(embedUrl, prefix = prefix)
+                            "1113" -> OkruExtractor(client).videosFromUrl(embedUrl, prefix)
+                            else -> when {
+                                host.contains("do7go") || host.contains("dood") ->
+                                    DoodExtractor(client).videosFromUrl(embedUrl, prefix + "Dood")
 
-                        host.contains("vidhide") || host.contains("callistanise") ||
-                            host.contains("ahvsh") || host.contains("streamhide") ->
-                            VidHideExtractor(client, embedHeaders).videosFromUrl(embedUrl) { "$prefix$it" }
+                                host.contains("voe") ->
+                                    VoeNewExtractor(client, json).videosFromUrl(embedUrl, prefix)
 
-                        host.contains("yourupload") || host.contains("yourup") ->
-                            YourUploadExtractor(client).videoFromUrl(embedUrl, embedHeaders, prefix = prefix)
+                                host.contains("byse") ->
+                                    ByseExtractor(client, json).videosFromUrl(embedUrl, prefix + "Filemoon")
 
-                        host.contains("burstcloud") || host.contains("burst") ->
-                            BurstCloudExtractor(client).videoFromUrl(embedUrl, embedHeaders, prefix = prefix)
+                                host.contains("filemoon") || host.contains("moonplayer") ->
+                                    FilemoonExtractor(client).videosFromUrl(embedUrl, prefix, embedHeaders)
 
-                        host.contains("fastream") ->
-                            FastreamExtractor(client, embedHeaders).videosFromUrl(embedUrl, prefix)
+                                host.contains("primeload") ->
+                                    PrimeloadExtractor(client, json).videosFromUrl(embedUrl, prefix)
 
-                        host.contains("streamlare") ->
-                            StreamlareExtractor(client).videosFromUrl(embedUrl, prefix)
+                                host.contains("vudeo") ->
+                                    VudeoExtractor(client).videosFromUrl(embedUrl, prefix)
 
-                        host.contains("streamtape") || host.contains("stape") ->
-                            StreamTapeExtractor(client).videosFromUrl(embedUrl, prefix)
+                                host.contains("mixdrop") || host.contains("mxdrop") ->
+                                    MixDropExtractor(client).videosFromUrl(embedUrl, prefix = prefix)
 
-                        host.contains("upstream") ->
-                            UpstreamExtractor(client).videosFromUrl(embedUrl, prefix)
+                                host.contains("ghbrisk") ->
+                                    videosFromStreamwish(embedUrl, prefix)
 
-                        host.contains("dailymotion") ->
-                            DailymotionExtractor(client, embedHeaders).videosFromUrl(embedUrl, prefix)
+                                host.contains("streamwish") || host.contains("wishembed") ||
+                                    host.contains("strwish") || host.contains("filelions") ->
+                                    StreamWishExtractor(client, embedHeaders)
+                                        .videosFromUrl(embedUrl) { "$prefix$it" }
 
-                        host.contains("mp4upload") ->
-                            Mp4uploadExtractor(client).videosFromUrl(embedUrl, embedHeaders, prefix)
+                                host.contains("vidhide") || host.contains("callistanise") ||
+                                    host.contains("ahvsh") || host.contains("streamhide") ->
+                                    VidHideExtractor(client, embedHeaders).videosFromUrl(embedUrl) { "$prefix$it" }
 
-                        host.contains("uqload") ->
-                            UqloadExtractor(client).videosFromUrl(embedUrl, prefix)
+                                host.contains("yourupload") || host.contains("yourup") ->
+                                    YourUploadExtractor(client).videoFromUrl(embedUrl, embedHeaders, prefix = prefix)
 
-                        host.contains("ok.ru") || host.contains("okru") ->
-                            OkruExtractor(client).videosFromUrl(embedUrl, prefix)
+                                host.contains("burstcloud") || host.contains("burst") ->
+                                    BurstCloudExtractor(client).videoFromUrl(embedUrl, embedHeaders, prefix = prefix)
 
-                        else -> emptyList()
+                                host.contains("fastream") ->
+                                    FastreamExtractor(client, embedHeaders).videosFromUrl(embedUrl, prefix)
+
+                                host.contains("streamlare") ->
+                                    StreamlareExtractor(client).videosFromUrl(embedUrl, prefix)
+
+                                host.contains("streamtape") || host.contains("stape") ->
+                                    StreamTapeExtractor(client).videosFromUrl(embedUrl, prefix)
+
+                                host.contains("upstream") ->
+                                    UpstreamExtractor(client).videosFromUrl(embedUrl, prefix)
+
+                                host.contains("dailymotion") ->
+                                    DailymotionExtractor(client, embedHeaders).videosFromUrl(embedUrl, prefix)
+
+                                host.contains("mp4upload") ->
+                                    Mp4uploadExtractor(client).videosFromUrl(embedUrl, embedHeaders, prefix)
+
+                                host.contains("uqload") ->
+                                    UqloadExtractor(client).videosFromUrl(embedUrl, prefix)
+
+                                host.contains("ok.ru") || host.contains("okru") ->
+                                    OkruExtractor(client).videosFromUrl(embedUrl, prefix)
+
+                                else -> emptyList()
+                            }
+                        }
+
+                        if (found.isEmpty()) {
+                            // Los hosts cambian de dominio mediante redirecciones JS y los
+                            // extractores antiguos se quedan sin vídeos. Seguimos esas
+                            // redirecciones y buscamos el medio directamente.
+                            resolveGenericVideos(embedUrl, prefix).second.let(videos::addAll)
+                        } else {
+                            videos.addAll(found)
+                        }
+                    }.onFailure {
+                        // No añadimos entradas WebView: en Aniyomi 0.18 un vídeo con
+                        // videoUrl nulo se convierte en "null" y el reproductor marca
+                        // todas las opciones como error ("No available videos").
                     }
                 }
-
-                if (found.isEmpty()) {
-                    // Los hosts cambian de dominio mediante redirecciones JS y los
-                    // extractores antiguos se quedan sin vídeos. Seguimos esas
-                    // redirecciones y buscamos el medio directamente.
-                    resolveGenericVideos(embedUrl, prefix).second.let(videos::addAll)
-                } else {
-                    videos.addAll(found)
-                }
-            }.onFailure {
-                // No añadimos entradas WebView: en Aniyomi 0.18 un vídeo con
-                // videoUrl nulo se convierte en "null" y el reproductor marca
-                // todas las opciones como error ("No available videos").
-            }
-        } }.awaitAll()
+            }.awaitAll()
         }
 
         return videos.toList()
@@ -450,7 +449,9 @@ abstract class Doramasflix : AnimeHttpSource() {
                 val colon = unescaped.indexOf(':')
                 if (colon < 0) {
                     null
-                } else json.parseToJsonElement(unescaped.substring(colon + 1))
+                } else {
+                    json.parseToJsonElement(unescaped.substring(colon + 1))
+                }
             }.getOrNull() ?: return@forEach
 
             val array = findJsonArray(payload, "initialLinks")
@@ -776,8 +777,7 @@ abstract class Doramasflix : AnimeHttpSource() {
         }
     }
 
-    private fun jsUnescape(value: String): String =
-        value.replace("\\'", "'").replace("\\\\", "\\")
+    private fun jsUnescape(value: String): String = value.replace("\\'", "'").replace("\\\\", "\\")
 
     private fun parseRadix(value: String, radix: Int): Int {
         var result = 0
@@ -809,8 +809,7 @@ abstract class Doramasflix : AnimeHttpSource() {
         else -> "Lang $code"
     }
 
-    private fun imageUrl(path: String): String =
-        if (path.startsWith("http")) path else "$IMAGE_URL$path"
+    private fun imageUrl(path: String): String = if (path.startsWith("http")) path else "$IMAGE_URL$path"
 
     private fun JsonElement?.asTextOrNull(): String? = (this as? JsonPrimitive)?.content
 

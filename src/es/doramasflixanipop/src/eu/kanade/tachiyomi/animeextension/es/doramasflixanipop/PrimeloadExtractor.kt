@@ -187,14 +187,11 @@ private class PrimeloadSession(
         else -> base + reference
     }
 
-    private fun proxyManifestUrl(path: String): String =
-        "/$sessionId/manifest?path=${URLEncoder.encode(path, "UTF-8")}"
+    private fun proxyManifestUrl(path: String): String = "/$sessionId/manifest?path=${URLEncoder.encode(path, "UTF-8")}"
 
-    private fun proxySegmentUrl(path: String): String =
-        "/$sessionId/segment?path=${URLEncoder.encode(path, "UTF-8")}"
+    private fun proxySegmentUrl(path: String): String = "/$sessionId/segment?path=${URLEncoder.encode(path, "UTF-8")}"
 
-    private fun authorizedGet(path: String, requestType: String): String =
-        String(authorizedGetBytes(path, requestType).first, Charsets.UTF_8)
+    private fun authorizedGet(path: String, requestType: String): String = String(authorizedGetBytes(path, requestType).first, Charsets.UTF_8)
 
     private fun authorizedGetBytes(path: String, requestType: String): Pair<ByteArray, String> {
         val token = requestToken(path, requestType)
@@ -445,12 +442,13 @@ private object PrimeloadProxy {
         } catch (e: Exception) {
             // El reproductor canceló la petición; no hay nada que informar.
         } finally {
-            try { socket.close() } catch (e: Exception) {}
+            try {
+                socket.close()
+            } catch (e: Exception) {}
         }
     }
 
-    private fun writeText(output: java.io.Writer, text: String) =
-        write(output, 200, "application/vnd.apple.mpegurl", text.toByteArray(Charsets.UTF_8))
+    private fun writeText(output: java.io.Writer, text: String) = write(output, 200, "application/vnd.apple.mpegurl", text.toByteArray(Charsets.UTF_8))
 
     private fun write(output: java.io.Writer, status: Int, contentType: String, body: ByteArray) {
         output.write("HTTP/1.1 $status ${if (status == 200) "OK" else "Error"}\r\n")

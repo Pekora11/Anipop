@@ -255,11 +255,9 @@ class ByseExtractor(private val client: OkHttpClient, private val json: Json) {
         return 256
     }
 
-    private fun b64UrlDecode(value: String): ByteArray =
-        Base64.getUrlDecoder().decode(value)
+    private fun b64UrlDecode(value: String): ByteArray = Base64.getUrlDecoder().decode(value)
 
-    private fun b64Url(value: ByteArray): String =
-        Base64.getUrlEncoder().withoutPadding().encodeToString(value)
+    private fun b64Url(value: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(value)
 
     private fun signatureToRaw(der: ByteArray): ByteArray {
         var pos = 1
