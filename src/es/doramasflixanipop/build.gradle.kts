@@ -4,7 +4,7 @@ plugins {
     alias(kei.plugins.extension)
 }
 
-anipop {
+yuzono {
     name = "Doramasflix"
     versionCode = 7
     contentWarning = ContentWarning.SAFE
@@ -13,6 +13,7 @@ anipop {
     source {
         lang = "es"
         baseUrl = "https://doramasflix.in"
+        versionId = 2
     }
 }
 

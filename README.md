@@ -4,7 +4,7 @@ Repositorio de extensiones de anime para [Aniyomi](https://github.com/aniyomiorg
 
 ## Extensiones incluidas
 
-- **Doramasflix** (`es/doramasflix`)
+- **Doramasflix** (`es/doramasflixanipop`)
 
 ## Estructura
 
@@ -17,13 +17,13 @@ Este repo usa la misma estructura multi-módulo Gradle del repo de ejemplo:
 ## Compilar
 
 ```bash
-./gradlew :src:es:doramasflix:assembleDebug
+./gradlew :src:es:doramasflixanipop:assembleDebug
 ```
 
 En Windows:
 
 ```powershell
-.\gradlew.bat :src:es:doramasflix:assembleDebug
+.\gradlew.bat :src:es:doramasflixanipop:assembleDebug
 ```
 
 ## Licencia

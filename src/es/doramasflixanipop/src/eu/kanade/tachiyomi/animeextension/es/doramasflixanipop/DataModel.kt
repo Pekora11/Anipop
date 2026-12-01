@@ -1,4 +1,4 @@
-package eu.kanade.tachiyomi.animeextension.es.doramasflix
+package eu.kanade.tachiyomi.animeextension.es.doramasflixanipop
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable

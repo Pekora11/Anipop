@@ -1,4 +1,4 @@
-package eu.kanade.tachiyomi.animeextension.es.doramasflix
+package eu.kanade.tachiyomi.animeextension.es.doramasflixanipop
 
 import android.util.Base64
 import androidx.preference.ListPreference
