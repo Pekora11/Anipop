@@ -23,10 +23,10 @@ import eu.kanade.tachiyomi.animesource.model.AnimesPage
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Video
-import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
 import keiyoushi.annotation.Source
+import keiyoushi.utils.AnimeHttpLegacySource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -50,7 +50,7 @@ import okhttp3.Response
 import uy.kohesive.injekt.injectLazy
 
 @Source
-abstract class Doramasflix : AnimeHttpSource() {
+abstract class Doramasflix : AnimeHttpLegacySource() {
 
     override val supportsLatest = true
 
