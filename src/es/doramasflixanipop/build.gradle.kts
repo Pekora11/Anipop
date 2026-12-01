@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "Doramasflix Anipop"
-    versionCode = 9
+    versionCode = 10
     contentWarning = ContentWarning.SAFE
     libVersion = "14"
 
@@ -14,12 +14,14 @@ yuzono {
         lang = "es"
         name = "Doramasflix"
         id = 2319452570504304414L
-        baseUrl = "https://doramasflix.in"
+        baseUrl = "https://doramasflix.io"
         versionId = 2
     }
 }
 
 dependencies {
+    implementation(project(":lib:dailymotionextractor"))
+    implementation(project(":lib:playlistutils"))
     implementation(project(":lib:vudeoextractor"))
     implementation(project(":lib:uqloadextractor"))
     implementation(project(":lib:streamwishextractor"))

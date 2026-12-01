@@ -1,605 +1,1051 @@
-package eu.kanade.tachiyomi.animeextension.es.doramasflixanipop
+﻿package eu.kanade.tachiyomi.animeextension.es.doramasflixanipop
 
 import android.util.Base64
-import androidx.preference.ListPreference
-import androidx.preference.PreferenceScreen
-import aniyomi.lib.burstcloudextractor.BurstCloudExtractor
-import aniyomi.lib.doodextractor.DoodExtractor
-import aniyomi.lib.fastreamextractor.FastreamExtractor
-import aniyomi.lib.filemoonextractor.FilemoonExtractor
-import aniyomi.lib.mp4uploadextractor.Mp4uploadExtractor
-import aniyomi.lib.okruextractor.OkruExtractor
-import aniyomi.lib.streamlareextractor.StreamlareExtractor
-import aniyomi.lib.streamtapeextractor.StreamTapeExtractor
-import aniyomi.lib.streamwishextractor.StreamWishExtractor
-import aniyomi.lib.upstreamextractor.UpstreamExtractor
-import aniyomi.lib.uqloadextractor.UqloadExtractor
-import aniyomi.lib.vidhideextractor.VidHideExtractor
-import aniyomi.lib.voeextractor.VoeExtractor
-import aniyomi.lib.vudeoextractor.VudeoExtractor
-import aniyomi.lib.youruploadextractor.YourUploadExtractor
-import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Video
+import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
+import eu.kanade.tachiyomi.lib.burstcloudextractor.BurstCloudExtractor
+import eu.kanade.tachiyomi.lib.dailymotionextractor.DailymotionExtractor
+import eu.kanade.tachiyomi.lib.doodextractor.DoodExtractor
+import eu.kanade.tachiyomi.lib.fastreamextractor.FastreamExtractor
+import eu.kanade.tachiyomi.lib.filemoonextractor.FilemoonExtractor
+import eu.kanade.tachiyomi.lib.mixdropextractor.MixDropExtractor
+import eu.kanade.tachiyomi.lib.mp4uploadextractor.Mp4uploadExtractor
+import eu.kanade.tachiyomi.lib.okruextractor.OkruExtractor
+import eu.kanade.tachiyomi.lib.streamlareextractor.StreamlareExtractor
+import eu.kanade.tachiyomi.lib.streamtapeextractor.StreamTapeExtractor
+import eu.kanade.tachiyomi.lib.streamwishextractor.StreamWishExtractor
+import eu.kanade.tachiyomi.lib.upstreamextractor.UpstreamExtractor
+import eu.kanade.tachiyomi.lib.uqloadextractor.UqloadExtractor
+import eu.kanade.tachiyomi.lib.vidhideextractor.VidHideExtractor
+import eu.kanade.tachiyomi.lib.vudeoextractor.VudeoExtractor
+import eu.kanade.tachiyomi.lib.youruploadextractor.YourUploadExtractor
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
-import eu.kanade.tachiyomi.network.awaitSuccess
-import eu.kanade.tachiyomi.util.asJsoup
 import keiyoushi.annotation.Source
-import keiyoushi.utils.AnimeHttpLegacySource
-import keiyoushi.utils.getPreferencesLazy
-import keiyoushi.utils.parallelCatchingFlatMapBlocking
-import keiyoushi.utils.parseAs
-import keiyoushi.utils.toJsonRequestBody
-import keiyoushi.utils.useAsJsoup
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import uy.kohesive.injekt.injectLazy
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @Source
-abstract class Doramasflix :
-    AnimeHttpLegacySource(),
-    ConfigurableAnimeSource {
-
-    private val apiUrl = "https://sv1.fluxcedene.net/api/gql"
-
-    // The token is made through a type of milliseconds encryption in combination
-    // with other calculated strings, the milliseconds indicate the expiration date
-    // of the token, so it was calculated to expire in 100 years.
-    private val accessPlatform = "RxARncfg1S_MdpSrCvreoLu_SikCGMzE1NzQzODc3NjE2MQ=="
+abstract class Doramasflix : AnimeHttpSource() {
 
     override val supportsLatest = true
 
     private val json: Json by injectLazy()
 
-    companion object {
-        private const val PREF_LANGUAGE_KEY = "preferred_language"
-        private const val PREF_LANGUAGE_DEFAULT = "[LAT]"
-        private val LANGUAGE_LIST = arrayOf(
-            "[ENG]", "[CAST]", "[LAT]", "[SUB]", "[POR]",
-            "[COR]", "[JAP]", "[MAN]", "[TAI]", "[FIL]",
-            "[IND]", "[VIET]",
-        )
+    private val apiHeaders: Headers by lazy {
+        headers.newBuilder().apply {
+            add("Content-Type", "application/json")
+            add("Origin", baseUrl)
+            add("Referer", "$baseUrl/")
+            add("x-brand-host", HOST)
+            add("x-forwarded-host", HOST)
+        }.build()
+    }
 
-        private const val PREF_QUALITY_KEY = "preferred_quality"
-        private const val PREF_QUALITY_DEFAULT = "1080"
-        private val QUALITY_LIST = arrayOf("1080", "720", "480", "360")
+    private val embedHeaders: Headers by lazy {
+        headers.newBuilder().apply {
+            add("Origin", baseUrl)
+            add("Referer", "$baseUrl/")
+        }.build()
+    }
 
-        private const val PREF_SERVER_KEY = "preferred_server"
-        private const val PREF_SERVER_DEFAULT = "Voe"
-        private val SERVER_LIST = arrayOf(
-            "YourUpload", "BurstCloud", "Voe", "Mp4Upload", "Doodstream",
-            "Upload", "BurstCloud", "Upstream", "StreamTape", "Amazon",
-            "Fastream", "Filemoon", "StreamWish", "Okru", "Streamlare",
-            "Uqload",
-        )
+    // ============================== Popular ===============================
 
-        private val DATE_FORMATTER by lazy {
-            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.ENGLISH)
+    override suspend fun getPopularAnime(page: Int): AnimesPage =
+        fetchPage(page, "", getFilterList(), SORT_POPULAR)
+
+    override fun popularAnimeRequest(page: Int): Request = throw UnsupportedOperationException()
+
+    override fun popularAnimeParse(response: Response): AnimesPage = throw UnsupportedOperationException()
+
+    // =============================== Latest ===============================
+
+    override suspend fun getLatestUpdates(page: Int): AnimesPage =
+        fetchPage(page, "", getFilterList(), SORT_LATEST)
+
+    override fun latestUpdatesRequest(page: Int): Request = throw UnsupportedOperationException()
+
+    override fun latestUpdatesParse(response: Response): AnimesPage = throw UnsupportedOperationException()
+
+    // =============================== Search ===============================
+
+    override suspend fun getSearchAnime(
+        page: Int,
+        query: String,
+        filters: AnimeFilterList,
+    ): AnimesPage = fetchPage(page, query, filters, SORT_POPULAR)
+
+    override fun searchAnimeRequest(page: Int, query: String, filters: AnimeFilterList): Request =
+        throw UnsupportedOperationException()
+
+    override fun searchAnimeParse(response: Response): AnimesPage = throw UnsupportedOperationException()
+
+    // =============================== Filters ==============================
+
+    override fun getFilterList(): AnimeFilterList = AnimeFilterList(
+        AnimeFilter.Header("Tipo de contenido"),
+        TypeFilter(),
+    )
+
+    private class TypeFilter : AnimeFilter.Select<String>(
+        "Tipo",
+        arrayOf("Doramas", "Películas", "Variedades"),
+    )
+
+    // Aniyomi usa estos métodos para "Abrir en WebView". La URL interna de la
+    // extensión es una referencia (tipo|slug|id), no una URL navegable.
+    override fun getAnimeUrl(anime: SAnime): String {
+        val ref = anime.url.toRef()
+        return when (ref.type) {
+            TYPE_MOVIE -> "$baseUrl/peliculas/${ref.slug}"
+            TYPE_VARIETY -> "$baseUrl/variedades/${ref.slug}"
+            else -> "$baseUrl/doramas/${ref.slug}"
         }
     }
 
-    private val preferences by getPreferencesLazy()
+    override fun getEpisodeUrl(episode: SEpisode): String {
+        val ref = episode.url.toRef()
+        if (ref.type == TYPE_MOVIE) return "$baseUrl/peliculas/${ref.slug}"
+        if (ref.extra.isNotBlank()) return "$baseUrl/capitulos/${ref.extra}"
 
-    private val popularRequestHeaders by lazy {
-        Headers.headersOf(
-            "authority", "sv1.fluxcedene.net",
-            "accept", "application/json, text/plain, */*",
-            "content-type", "application/json;charset=UTF-8",
-            "origin", baseUrl,
-            "referer", "$baseUrl/",
-            "platform", "doramasflix",
-            "authorization", "Bear",
-            "x-access-jwt-token", "",
-            "x-access-platform", accessPlatform,
-        )
-    }
-
-    private fun externalOrInternalImg(url: String, isThumb: Boolean = false): String = if (url.contains("https")) {
-        url
-    } else if (isThumb) {
-        "https://image.tmdb.org/t/p/w220_and_h330_face$url"
-    } else {
-        "https://image.tmdb.org/t/p/w500$url"
-    }
-
-    override fun animeDetailsParse(response: Response): SAnime {
-        val document = response.asJsoup()
-        val anime = SAnime.create()
-
-        document.select("script").forEach { el ->
-            if (el.data().contains("{\"props\":{\"pageProps\":{")) {
-                val apolloState = json.decodeFromString<JsonObject>(el.data()).jsonObject["props"]!!.jsonObject["pageProps"]!!.jsonObject["apolloState"]!!.jsonObject
-                val dorama = apolloState.entries.firstOrNull { (key, _) -> Regex("\\b(?:Movie|Dorama):[a-zA-Z0-9]+").matches(key) }!!.value.jsonObject
-
-                val genres = try {
-                    apolloState.entries.filter { x -> x.key.contains("genres") }.joinToString { it.value.jsonObject["name"]!!.jsonPrimitive.content }
-                } catch (_: Exception) {
-                    ""
-                }
-                val network = try {
-                    apolloState.entries.firstOrNull { x -> x.key.contains("networks") }?.value?.jsonObject?.get("name")!!.jsonPrimitive.content
-                } catch (_: Exception) {
-                    ""
-                }
-                val artist = try {
-                    dorama["cast"]?.jsonObject?.get("json")?.jsonArray?.firstOrNull()?.jsonObject?.get("name")?.jsonPrimitive?.content
-                } catch (_: Exception) {
-                    ""
-                }
-                val type = try {
-                    dorama["__typename"]!!.jsonPrimitive.content.lowercase()
-                } catch (_: Exception) {
-                    ""
-                }
-                val poster = try {
-                    dorama["poster_path"]!!.jsonPrimitive.content
-                } catch (_: Exception) {
-                    ""
-                }
-                val urlImg = try {
-                    poster.ifEmpty { dorama["poster"]!!.jsonPrimitive.content }
-                } catch (_: Exception) {
-                    ""
-                }
-
-                val id = dorama["_id"]!!.jsonPrimitive.content
-                anime.title = "${dorama["name"]?.jsonPrimitive?.content} (${dorama["name_es"]?.jsonPrimitive?.content})"
-                anime.description = dorama["overview"]?.jsonPrimitive?.content?.trim() ?: ""
-                if (genres.isNotEmpty()) anime.genre = genres
-                if (network.isNotEmpty()) anime.author = network
-                if (artist != null) anime.artist = artist
-                if (type.isNotEmpty()) anime.status = if (type == "movie") SAnime.COMPLETED else SAnime.UNKNOWN
-                if (urlImg.isNotEmpty()) anime.thumbnail_url = externalOrInternalImg(urlImg)
-                anime.setUrlWithoutDomain(urlSolverByType(dorama["__typename"]!!.jsonPrimitive.content, dorama["slug"]!!.jsonPrimitive.content, id))
-            }
+        val match = Regex("""T(\d+)E(\d+(?:\.\d+)?)""").find(episode.name)
+            ?: EPISODE_NUMBER_REGEX.find(episode.name)
+        val season = match?.groupValues?.getOrNull(1)?.trimStart('T', 't').orEmpty()
+        val number = match?.groupValues?.getOrNull(2).orEmpty()
+        return if (ref.slug.isNotBlank() && season.isNotBlank() && number.isNotBlank()) {
+            "$baseUrl/capitulos/${ref.slug}-${season}x$number"
+        } else {
+            "$baseUrl/doramas/${ref.slug}"
         }
+    }
+
+    // =========================== Anime details ============================
+
+    override suspend fun getAnimeDetails(anime: SAnime): SAnime {
+        val ref = anime.url.toRef()
+        val data = executeQuery(
+            if (ref.type == TYPE_MOVIE) MOVIE_DETAIL_QUERY else DORAMA_DETAIL_QUERY,
+            mapOf("slug" to ref.slug),
+        )
+        val detail = data[
+            if (ref.type == TYPE_MOVIE) "detailMovie" else "detailDorama",
+        ]?.asJsonObjectOrNull() ?: return anime
+
+        detail["name_es"]?.asTextOrNull()?.takeIf(String::isNotBlank)?.let { anime.title = it }
+        detail["name"]?.asTextOrNull()?.takeIf(String::isNotBlank)?.let { anime.title = anime.title.ifBlank { it } }
+        detail["overview"]?.asTextOrNull()?.let { anime.description = it }
+        detail["poster_path"]?.asTextOrNull()?.let { anime.thumbnail_url = imageUrl(it) }
+        detail["genres"]?.asJsonArrayOrNull()?.let { genres ->
+            anime.genre = genres.mapNotNull {
+                it.asJsonObjectOrNull()?.get("name")?.asTextOrNull()
+            }.joinToString(", ")
+        }
+
+        anime.status = when {
+            ref.type == TYPE_MOVIE -> SAnime.COMPLETED
+            detail["isFinish"]?.asJsonPrimitiveOrNull()?.booleanOrNull == true -> SAnime.COMPLETED
+            else -> SAnime.ONGOING
+        }
+
         return anime
     }
 
-    override fun episodeListRequest(anime: SAnime): Request {
-        val id = anime.url.substringAfter("?id=")
-        return if (anime.url.contains("peliculas-online")) {
-            GET(baseUrl + anime.url)
+    override fun animeDetailsRequest(anime: SAnime): Request = throw UnsupportedOperationException()
+
+    override fun animeDetailsParse(response: Response): SAnime = throw UnsupportedOperationException()
+
+    // ============================== Episodes ==============================
+
+    override suspend fun getEpisodeList(anime: SAnime): List<SEpisode> {
+        val ref = anime.url.toRef()
+
+        if (ref.type == TYPE_MOVIE) {
+            return listOf(
+                SEpisode.create().apply {
+                    name = "Película"
+                    episode_number = 1F
+                    url = listOf(TYPE_MOVIE, ref.slug, ref.id).toRefString()
+                    date_upload = 0L
+                },
+            )
+        }
+
+        val detailResult = try {
+            executeQuery(SEASONS_QUERY, mapOf("slug" to ref.slug))
+        } catch (e: Exception) {
+            // Si algun campo Int trae un decimal, pedimos solo el id y asumimos una temporada.
+            if (!e.message.orEmpty().contains("Int cannot represent")) throw e
+            executeQuery(SEASONS_MIN_QUERY, mapOf("slug" to ref.slug))
+        }
+        val detail = detailResult["detailDorama"]?.asJsonObjectOrNull() ?: return emptyList()
+        val serieId = ref.id.ifBlank { detail["_id"]?.asTextOrNull().orEmpty() }
+        if (serieId.isBlank()) return emptyList()
+
+        val seasonNumbers = detail["seasons"]?.asJsonArrayOrNull()
+            ?.mapNotNull {
+                it.asJsonObjectOrNull()?.get("season_number")
+                    ?.asJsonPrimitiveOrNull()?.content?.toFloatOrNull()?.toInt()
+            }
+            ?.ifEmpty { listOf(1) }
+            ?: listOf(1)
+        val episodes = mutableListOf<SEpisode>()
+
+        seasonNumbers.forEach { seasonNumber ->
+            var page = 1
+
+            while (page <= MAX_EPISODE_PAGES) {
+                val (items, hasNext) = fetchEpisodeItems(serieId, seasonNumber, page) ?: break
+                if (items.isEmpty()) break
+
+                for (itemObj in items) {
+                    val item = itemObj.asJsonObjectOrNull() ?: continue
+                    val id = item["_id"]?.asTextOrNull() ?: continue
+                    val slug = item["slug"]?.asTextOrNull().orEmpty()
+                    val title = item["name_es"]?.asTextOrNull()
+                        ?.takeIf(String::isNotBlank)
+                        ?: item["name"]?.asTextOrNull()
+                        ?: "Episodio"
+                    val number = item["episode_number"]?.asJsonPrimitiveOrNull()?.content?.toFloatOrNull()
+                        ?: parseEpisodeNumber(title)
+
+                    episodes.add(
+                        SEpisode.create().apply {
+                            name = "T${seasonNumber}E${number.toInt()} - $title"
+                            episode_number = number
+                            date_upload = item["air_date"]?.asJsonPrimitiveOrNull()?.content?.toLongOrNull() ?: 0L
+                            url = listOf(TYPE_EPISODE, ref.slug, id, slug).toRefString()
+                        },
+                    )
+                }
+
+                if (!hasNext || items.size < EPISODE_LIMIT) break
+                page++
+            }
+        }
+
+        return episodes
+    }
+
+    private suspend fun fetchEpisodeItems(
+        serieId: String,
+        season: Int,
+        page: Int,
+    ): Pair<List<JsonElement>, Boolean>? {
+        val variables = mapOf("id" to serieId, "season" to season, "page" to page)
+        val result = try {
+            executeQuery(EPISODES_QUERY, variables)
+        } catch (e: Exception) {
+            // Algunos titulos tienen numeros decimales en campos Int: reintentamos sin esos campos.
+            if (!e.message.orEmpty().contains("Int cannot represent")) throw e
+            executeQuery(EPISODES_MIN_QUERY, variables)
+        }
+        val connection = result["paginationEpisode"]?.asJsonObjectOrNull() ?: return null
+        val items = connection["items"]?.asJsonArrayOrNull() ?: return null
+        val hasNext = connection["pageInfo"]?.asJsonObjectOrNull()
+            ?.get("hasNextPage")?.asJsonPrimitiveOrNull()?.booleanOrNull ?: false
+        return items to hasNext
+    }
+
+    private fun parseEpisodeNumber(title: String): Float =
+        EPISODE_NUMBER_REGEX.find(title)?.groupValues?.getOrNull(2)?.toFloatOrNull() ?: 0F
+
+    override fun episodeListRequest(anime: SAnime): Request = throw UnsupportedOperationException()
+
+    override fun episodeListParse(response: Response): List<SEpisode> = throw UnsupportedOperationException()
+
+    // ============================ Video links =============================
+
+    override suspend fun getVideoList(episode: SEpisode): List<Video> {
+        val ref = episode.url.toRef()
+
+        // El sitio sirve parte de los servidores en el HTML del episodio
+        // (initialLinks) y el resto en GraphQL. Usamos las dos fuentes, como
+        // hacía el flujo original, para no perder servidores disponibles.
+        val htmlLinks = if (ref.type == TYPE_MOVIE) {
+            emptyList()
         } else {
-            val body = (
-                $$"{\"operationName\":\"listSeasons\",\"variables\":{\"serie_id\":\"$$id\"},\"query\":\"query listSeasons($serie_id: MongoID!) " +
-                    $$"{\\n  listSeasons(sort: NUMBER_ASC, filter: {serie_id: $serie_id}) {\\n    slug\\n    season_number\\n    poster_path\\n    air_date\\n    " +
-                    "serie_name\\n    poster\\n    backdrop\\n    __typename\\n  }\\n}\\n\"}"
-                ).toJsonRequestBody()
-            POST("$apiUrl?id=$id", popularRequestHeaders, body)
+            runCatching { extractLinksFromHtml(getEpisodeUrl(episode)) }
+                .getOrDefault(emptyList())
         }
+        val apiLinks = runCatching { fetchLinksFromApi(ref) }.getOrDefault(emptyList())
+        val links = (htmlLinks + apiLinks).distinctBy { it.url }
+        if (links.isEmpty()) return emptyList()
+
+        val videos = java.util.Collections.synchronizedList(mutableListOf<Video>())
+
+        // Los servidores se resuelven en paralelo: Primeload/Byse pueden tardar
+        // decenas de segundos y, en serie, bloqueaban al resto (lista vacía).
+        coroutineScope {
+        links.map { link -> async(Dispatchers.IO) {
+            val rawUrl = link.url
+            val server = link.server
+            val lang = languageLabel(link.lang)
+            val subs = link.subtitles.joinToString("/")
+                .takeIf(String::isNotBlank)
+                ?.let { " [Sub $it]" }
+                .orEmpty()
+            val prefix = "$lang$subs · "
+
+            runCatching {
+                val embedUrl = decodeEmbedUrl(rawUrl)
+                val host = embedUrl.toHttpUrl().host
+                val found = when (server) {
+                    "1230" -> VoeNewExtractor(client, json).videosFromUrl(embedUrl, prefix)
+                    "7286" -> DoodExtractor(client).videosFromUrl(embedUrl, prefix + "Dood")
+                    "958695" -> ByseExtractor(client, json).videosFromUrl(embedUrl, prefix + "Filemoon")
+                    "4721" -> PrimeloadExtractor(client, json).videosFromUrl(embedUrl, prefix)
+                    "38585" -> videosFromStreamwish(embedUrl, prefix)
+                    "576857" -> VidHideExtractor(client, embedHeaders)
+                        .videosFromUrl(embedUrl) { "$prefix$it" }
+                    "0807" -> StreamlareExtractor(client).videosFromUrl(embedUrl, prefix)
+                    "55532" -> VudeoExtractor(client).videosFromUrl(embedUrl, prefix)
+                    "85740" -> DailymotionExtractor(client, embedHeaders).videosFromUrl(embedUrl, prefix)
+                    "14463" -> UpstreamExtractor(client).videosFromUrl(embedUrl, prefix)
+                    "1234" -> Mp4uploadExtractor(client).videosFromUrl(embedUrl, embedHeaders, prefix)
+                    "1233" -> UqloadExtractor(client).videosFromUrl(embedUrl, prefix)
+                    "8309" -> StreamTapeExtractor(client).videosFromUrl(embedUrl, prefix)
+                    "3889" -> MixDropExtractor(client).videosFromUrl(embedUrl, prefix = prefix)
+                    "1113" -> OkruExtractor(client).videosFromUrl(embedUrl, prefix)
+                    else -> when {
+                        host.contains("do7go") || host.contains("dood") ->
+                            DoodExtractor(client).videosFromUrl(embedUrl, prefix + "Dood")
+
+                        host.contains("voe") ->
+                            VoeNewExtractor(client, json).videosFromUrl(embedUrl, prefix)
+
+                        host.contains("byse") ->
+                            ByseExtractor(client, json).videosFromUrl(embedUrl, prefix + "Filemoon")
+
+                        host.contains("filemoon") || host.contains("moonplayer") ->
+                            FilemoonExtractor(client).videosFromUrl(embedUrl, prefix, embedHeaders)
+
+                        host.contains("primeload") ->
+                            PrimeloadExtractor(client, json).videosFromUrl(embedUrl, prefix)
+
+                        host.contains("vudeo") ->
+                            VudeoExtractor(client).videosFromUrl(embedUrl, prefix)
+
+                        host.contains("mixdrop") || host.contains("mxdrop") ->
+                            MixDropExtractor(client).videosFromUrl(embedUrl, prefix = prefix)
+
+                        host.contains("ghbrisk") ->
+                            videosFromStreamwish(embedUrl, prefix)
+
+                        host.contains("streamwish") || host.contains("wishembed") ||
+                            host.contains("strwish") || host.contains("filelions") ->
+                            StreamWishExtractor(client, embedHeaders)
+                                .videosFromUrl(embedUrl) { "$prefix$it" }
+
+                        host.contains("vidhide") || host.contains("callistanise") ||
+                            host.contains("ahvsh") || host.contains("streamhide") ->
+                            VidHideExtractor(client, embedHeaders).videosFromUrl(embedUrl) { "$prefix$it" }
+
+                        host.contains("yourupload") || host.contains("yourup") ->
+                            YourUploadExtractor(client).videoFromUrl(embedUrl, embedHeaders, prefix = prefix)
+
+                        host.contains("burstcloud") || host.contains("burst") ->
+                            BurstCloudExtractor(client).videoFromUrl(embedUrl, embedHeaders, prefix = prefix)
+
+                        host.contains("fastream") ->
+                            FastreamExtractor(client, embedHeaders).videosFromUrl(embedUrl, prefix)
+
+                        host.contains("streamlare") ->
+                            StreamlareExtractor(client).videosFromUrl(embedUrl, prefix)
+
+                        host.contains("streamtape") || host.contains("stape") ->
+                            StreamTapeExtractor(client).videosFromUrl(embedUrl, prefix)
+
+                        host.contains("upstream") ->
+                            UpstreamExtractor(client).videosFromUrl(embedUrl, prefix)
+
+                        host.contains("dailymotion") ->
+                            DailymotionExtractor(client, embedHeaders).videosFromUrl(embedUrl, prefix)
+
+                        host.contains("mp4upload") ->
+                            Mp4uploadExtractor(client).videosFromUrl(embedUrl, embedHeaders, prefix)
+
+                        host.contains("uqload") ->
+                            UqloadExtractor(client).videosFromUrl(embedUrl, prefix)
+
+                        host.contains("ok.ru") || host.contains("okru") ->
+                            OkruExtractor(client).videosFromUrl(embedUrl, prefix)
+
+                        else -> emptyList()
+                    }
+                }
+
+                if (found.isEmpty()) {
+                    // Los hosts cambian de dominio mediante redirecciones JS y los
+                    // extractores antiguos se quedan sin vídeos. Seguimos esas
+                    // redirecciones y buscamos el medio directamente.
+                    resolveGenericVideos(embedUrl, prefix).second.let(videos::addAll)
+                } else {
+                    videos.addAll(found)
+                }
+            }.onFailure {
+                // No añadimos entradas WebView: en Aniyomi 0.18 un vídeo con
+                // videoUrl nulo se convierte en "null" y el reproductor marca
+                // todas las opciones como error ("No available videos").
+            }
+        } }.awaitAll()
+        }
+
+        return videos.toList()
     }
 
-    override fun episodeListParse(response: Response): List<SEpisode> = if (response.request.url.toString().contains("peliculas-online")) {
-        listOf(
-            SEpisode.create().apply {
-                episode_number = 1F
-                name = "Película"
-                setUrlWithoutDomain(response.request.url.toString())
-            },
+    private fun fetchLinksFromApi(ref: MediaRef): List<LinkInfo> {
+        val data = executeQuery(
+            if (ref.type == TYPE_MOVIE) MOVIE_LINKS_QUERY else EPISODE_LINKS_QUERY,
+            mapOf("id" to ref.id),
         )
-    } else {
-        val id = response.request.url.toString().substringAfter("?id=")
-        val responseString = response.body.string()
-        val data = json.decodeFromString<SeasonModel>(responseString).data
-
-        data.listSeasons.parallelCatchingFlatMapBlocking {
-            val season = it.seasonNumber
-            val body = (
-                "{\"operationName\":\"listEpisodes\",\"variables\":{\"serie_id\":\"$id\",\"season_number\":$season},\"query\":\"query " +
-                    $$"listEpisodes($season_number: Float!, $serie_id: MongoID!) {\\n  listEpisodes(sort: NUMBER_ASC, filter: {type_serie: \\\"dorama\\\", " +
-                    $$"serie_id: $serie_id, season_number: $season_number}) {\\n    _id\\n    name\\n    slug\\n    serie_name\\n    serie_name_es\\n    " +
-                    "serie_id\\n    still_path\\n    air_date\\n    season_number\\n    episode_number\\n    languages\\n    poster\\n    backdrop\\n    __typename\\n  }\\n}\\n\"}"
-                ).toJsonRequestBody()
-
-            val episodes = client.newCall(POST(apiUrl, popularRequestHeaders, body)).awaitSuccess()
-                .parseAs<EpisodeModel>(json)
-            parseEpisodeListJson(episodes)
+        val root = data[
+            if (ref.type == TYPE_MOVIE) "getMovieLinks" else "getEpisodeLinks",
+        ]?.asJsonObjectOrNull() ?: return emptyList()
+        val array = root["links_online"]?.asJsonArrayOrNull() ?: return emptyList()
+        return array.mapNotNull { element ->
+            element.asJsonObjectOrNull()?.let(::linkInfoFrom)
         }
-    }.reversed()
+    }
 
-    private fun parseEpisodeListJson(episodes: EpisodeModel): List<SEpisode> {
-        var isUpcoming = false
-        val currentDate = Date().time
-        return episodes.data.listEpisodes.mapIndexed { idx, episodeObject ->
-            val dateEp = episodeObject.airDate
-            val nameEp = if (episodeObject.name.isNullOrEmpty()) "- Capítulo ${episodeObject.episodeNumber}" else "- ${episodeObject.name}"
-            if (dateEp != null && dateEp.toDate() > currentDate && !isUpcoming) isUpcoming = true
+    /**
+     * Next.js guarda los enlaces del episodio en un chunk de
+     * self.__next_f.push. El bloque se llama initialLinks y contiene
+     * servidores que GraphQL no devuelve, así que lo leemos directamente.
+     */
+    private fun extractLinksFromHtml(pageUrl: String): List<LinkInfo> {
+        val html = client.newCall(GET(pageUrl, headers = embedHeaders))
+            .execute().use { it.body.string() }
+        val result = mutableListOf<LinkInfo>()
 
-            SEpisode.create().apply {
-                name = "T${episodeObject.seasonNumber} - E${episodeObject.episodeNumber} $nameEp"
-                episode_number = episodeObject.episodeNumber?.toFloat() ?: idx.toFloat()
-                date_upload = dateEp?.toDate() ?: 0L
-                scanlator = if (isUpcoming) "Próximamente..." else null
-                setUrlWithoutDomain(urlSolverByType("episode", episodeObject.slug))
+        NEXT_DATA_CHUNK_REGEX.findAll(html).forEach { match ->
+            val unescaped = runCatching {
+                (json.parseToJsonElement("\"${match.groupValues[1]}\"") as? JsonPrimitive)?.content
+            }.getOrNull() ?: return@forEach
+
+            val payload = runCatching {
+                val colon = unescaped.indexOf(':')
+                if (colon < 0) {
+                    null
+                } else json.parseToJsonElement(unescaped.substring(colon + 1))
+            }.getOrNull() ?: return@forEach
+
+            val array = findJsonArray(payload, "initialLinks")
+                ?: findJsonArray(payload, "links_online")
+                ?: return@forEach
+
+            array.forEach { element ->
+                element.asJsonObjectOrNull()?.let(::linkInfoFrom)?.let(result::add)
             }
         }
+
+        return result.distinctBy { it.url }
     }
 
-    override fun latestUpdatesParse(response: Response): AnimesPage {
-        val responseString = response.body.string()
-        return when {
-            responseString.contains("paginationMovie") -> parsePopularJson(responseString, "movie")
-            else -> parsePopularJson(responseString, "dorama")
-        }
-    }
-
-    override fun latestUpdatesRequest(page: Int): Request {
-        val body = (
-            "{\"operationName\":\"listDoramas\",\"variables\":{\"page\":$page,\"sort\":\"CREATEDAT_DESC\",\"perPage\":32,\"filter\":{\"isTVShow\":false}}," +
-                $$"\"query\":\"query listDoramas($page: Int, $perPage: Int, $sort: SortFindManyDoramaInput, $filter: FilterFindManyDoramaInput) {\\n  " +
-                $$"paginationDorama(page: $page, perPage: $perPage, sort: $sort, filter: $filter) {\\n    count\\n    pageInfo {\\n      currentPage\\n      " +
-                "hasNextPage\\n      hasPreviousPage\\n      __typename\\n    }\\n    items {\\n      _id\\n      name\\n      name_es\\n      slug\\n      " +
-                "cast\\n      names\\n      overview\\n      languages\\n      created_by\\n      popularity\\n      poster_path\\n      vote_average\\n      " +
-                "backdrop_path\\n      first_air_date\\n      episode_run_time\\n      isTVShow\\n      poster\\n      backdrop\\n      genres {\\n        " +
-                "name\\n        slug\\n        __typename\\n      }\\n      networks {\\n        name\\n        slug\\n        __typename\\n      }\\n      " +
-                "__typename\\n    }\\n    __typename\\n  }\\n}\\n\"}"
-            ).toJsonRequestBody()
-        return POST(apiUrl, popularRequestHeaders, body)
-    }
-
-    override fun popularAnimeParse(response: Response): AnimesPage {
-        val responseString = response.body.string()
-        return when {
-            responseString.contains("paginationMovie") -> parsePopularJson(responseString, "movie")
-            else -> parsePopularJson(responseString, "dorama")
-        }
-    }
-
-    private val languages = arrayOf(
-        Pair("36", "[ENG]"),
-        Pair("37", "[CAST]"),
-        Pair("38", "[LAT]"),
-        Pair("192", "[SUB]"),
-        Pair("1327", "[POR]"),
-        Pair("13109", "[COR]"),
-        Pair("13110", "[JAP]"),
-        Pair("13111", "[MAN]"),
-        Pair("13112", "[TAI]"),
-        Pair("13113", "[FIL]"),
-        Pair("13114", "[IND]"),
-        Pair("343422", "[VIET]"),
-    )
-
-    private fun String.getLang(): String = languages.firstOrNull { it.first == this }?.second ?: ""
-
-    private fun parsePopularJson(jsonLine: String?, type: String): AnimesPage {
-        val jsonData = jsonLine ?: return AnimesPage(emptyList(), false)
-        val data = json.decodeFromString<PaginationModel>(jsonData).data
-
-        val pagination = when (type) {
-            "dorama" -> data.paginationDorama
-            "movie" -> data.paginationMovie
-            else -> throw IllegalArgumentException("Tipo de dato no válido: $type")
-        }
-
-        val hasNextPage = pagination?.pageInfo?.hasNextPage ?: false
-        val animeList = pagination?.items?.map { animeObject ->
-            val urlImg = when {
-                !animeObject.posterPath.isNullOrEmpty() -> animeObject.posterPath
-                !animeObject.poster.isNullOrEmpty() -> animeObject.poster
-                else -> ""
+    private fun findJsonArray(element: JsonElement?, key: String): JsonArray? {
+        if (element == null) return null
+        if (element is JsonObject) {
+            element[key]?.asJsonArrayOrNull()?.let { return it }
+            for (value in element.values) {
+                findJsonArray(value, key)?.let { return it }
             }
-
-            SAnime.create().apply {
-                title = "${animeObject.name} (${animeObject.nameEs})"
-                description = animeObject.overview
-                genre = animeObject.genres.joinToString { it.name ?: "" }
-                thumbnail_url = externalOrInternalImg(urlImg, true)
-                setUrlWithoutDomain(urlSolverByType(animeObject.typename, animeObject.slug, animeObject.id))
+        } else if (element is JsonArray) {
+            for (value in element) {
+                findJsonArray(value, key)?.let { return it }
             }
         }
-        return AnimesPage(animeList ?: emptyList(), hasNextPage)
+        return null
     }
 
-    private fun urlSolverByType(type: String, slug: String, id: String? = ""): String = when (type.lowercase()) {
-        "dorama" -> "$baseUrl/doramas-online/$slug?id=$id"
-        "episode" -> "$baseUrl/episodios/$slug"
-        "movie" -> "$baseUrl/peliculas-online/$slug?id=$id"
-        else -> ""
+    private fun linkInfoFrom(link: JsonObject): LinkInfo? {
+        val url = link["link"]?.asTextOrNull()?.takeIf(String::isNotBlank) ?: return null
+        val subtitles = link["subtitles"]?.asJsonArrayOrNull()
+            ?.mapNotNull { it.asJsonObjectOrNull()?.get("language_code")?.asTextOrNull() }
+            ?.filter(String::isNotBlank)
+            ?.distinct()
+            .orEmpty()
+        return LinkInfo(
+            server = link["server"]?.asJsonPrimitiveOrNull()?.content.orEmpty(),
+            lang = link["lang"]?.asJsonPrimitiveOrNull()?.content,
+            url = url,
+            subtitles = subtitles,
+        )
     }
 
-    override fun popularAnimeRequest(page: Int): Request {
-        val body = (
-            "{\"operationName\":\"listDoramas\",\"variables\":{\"page\":$page,\"sort\":\"POPULARITY_DESC\",\"perPage\":32,\"filter\":{\"isTVShow\":false}}," +
-                $$"\"query\":\"query listDoramas($page: Int, $perPage: Int, $sort: SortFindManyDoramaInput, $filter: FilterFindManyDoramaInput) {\\n  " +
-                $$"paginationDorama(page: $page, perPage: $perPage, sort: $sort, filter: $filter) {\\n    count\\n    pageInfo {\\n      currentPage\\n      " +
-                "hasNextPage\\n      hasPreviousPage\\n      __typename\\n    }\\n    items {\\n      _id\\n      name\\n      name_es\\n      slug\\n      " +
-                "cast\\n      names\\n      overview\\n      languages\\n      created_by\\n      popularity\\n      poster_path\\n      vote_average\\n      " +
-                "backdrop_path\\n      first_air_date\\n      episode_run_time\\n      isTVShow\\n      poster\\n      backdrop\\n      genres {\\n        " +
-                "name\\n        slug\\n        __typename\\n      }\\n      networks {\\n        name\\n        slug\\n        __typename\\n      }\\n      " +
-                "__typename\\n    }\\n    __typename\\n  }\\n}\\n\"}"
-            ).toJsonRequestBody()
-        return POST(apiUrl, popularRequestHeaders, body)
-    }
+    // =============================== Utilities ============================
 
-    override fun searchAnimeParse(response: Response): AnimesPage {
-        val responseString = response.body.string()
-        return when {
-            responseString.contains("searchDorama") -> parseSearchAnimeJson(responseString)
-            responseString.contains("paginationMovie") -> parsePopularJson(responseString, "movie")
-            else -> parsePopularJson(responseString, "dorama")
-        }
-    }
-
-    private fun parseSearchAnimeJson(jsonLine: String?): AnimesPage {
-        val jsonData = jsonLine ?: return AnimesPage(emptyList(), false)
-        val jsonObject = json.decodeFromString<SearchModel>(jsonData).data
-
-        val animeList = mutableListOf<SAnime>()
-        jsonObject.searchDorama.map { castToSAnime(it) }.also(animeList::addAll)
-        jsonObject.searchMovie.map { castToSAnime(it) }.also(animeList::addAll)
-
-        return AnimesPage(animeList, false)
-    }
-
-    private fun castToSAnime(animeObject: SearchDorama): SAnime {
-        val urlImg = when {
-            !animeObject.posterPath.isNullOrEmpty() -> animeObject.posterPath
-            !animeObject.poster.isNullOrEmpty() -> animeObject.poster
-            else -> ""
-        }
-        return SAnime.create().apply {
-            title = "${animeObject.name} (${animeObject.nameEs})"
-            thumbnail_url = externalOrInternalImg(urlImg, true)
-            setUrlWithoutDomain(urlSolverByType(animeObject.typename, animeObject.slug, animeObject.id))
-        }
-    }
-
-    override fun searchAnimeRequest(page: Int, query: String, filters: AnimeFilterList): Request {
+    private suspend fun fetchPage(
+        page: Int,
+        query: String,
+        filters: AnimeFilterList,
+        sort: String,
+    ): AnimesPage {
         val filterList = if (filters.isEmpty()) getFilterList() else filters
-        val genreFilter = filterList.find { it is GenreFilter } as GenreFilter
+        val typeIndex = (filterList.find { it is TypeFilter } as? TypeFilter)?.state ?: 0
+        val isSearch = query.isNotBlank()
 
+        val data: JsonObject
+        val rootKey: String
+
+        when (typeIndex) {
+            TYPE_INDEX_MOVIE -> {
+                rootKey = if (isSearch) "searchFullMovies" else "paginationMovie"
+                data = executeQuery(
+                    if (isSearch) MOVIE_SEARCH_QUERY else MOVIE_PAGE_QUERY,
+                    if (isSearch) {
+                        mapOf("input" to query, "page" to page, "sort" to sort)
+                    } else {
+                        mapOf("page" to page, "sort" to sort)
+                    },
+                )
+            }
+
+            TYPE_INDEX_VARIETY -> {
+                rootKey = if (isSearch) "searchFullDoramas" else "paginationDorama"
+                data = executeQuery(
+                    if (isSearch) DORAMA_SEARCH_QUERY else DORAMA_PAGE_QUERY,
+                    if (isSearch) {
+                        mapOf("input" to query, "isTVShow" to true, "page" to page, "sort" to sort)
+                    } else {
+                        mapOf("page" to page, "isTVShow" to true, "sort" to sort)
+                    },
+                )
+            }
+
+            else -> {
+                rootKey = if (isSearch) "searchFullDoramas" else "paginationDorama"
+                data = executeQuery(
+                    if (isSearch) DORAMA_SEARCH_QUERY else DORAMA_PAGE_QUERY,
+                    if (isSearch) {
+                        mapOf("input" to query, "isTVShow" to false, "page" to page, "sort" to sort)
+                    } else {
+                        mapOf("page" to page, "isTVShow" to false, "sort" to sort)
+                    },
+                )
+            }
+        }
+
+        val connection = data[rootKey]?.asJsonObjectOrNull() ?: return AnimesPage(emptyList(), false)
+        val hasNext = connection["pageInfo"]?.asJsonObjectOrNull()
+            ?.get("hasNextPage")?.asJsonPrimitiveOrNull()?.booleanOrNull ?: false
+        val animeList = connection["items"]?.asJsonArrayOrNull()?.mapNotNull { item ->
+            val obj = item.asJsonObjectOrNull() ?: return@mapNotNull null
+            val slug = obj["slug"]?.asTextOrNull() ?: return@mapNotNull null
+            SAnime.create().apply {
+                title = obj["name_es"]?.asTextOrNull()
+                    ?.takeIf(String::isNotBlank)
+                    ?: obj["name"]?.asTextOrNull()
+                    ?: slug
+                url = listOf(
+                    when (typeIndex) {
+                        TYPE_INDEX_MOVIE -> TYPE_MOVIE
+                        TYPE_INDEX_VARIETY -> TYPE_VARIETY
+                        else -> TYPE_DORAMA
+                    },
+                    slug,
+                    obj["_id"]?.asTextOrNull().orEmpty(),
+                ).toRefString()
+                thumbnail_url = obj["poster_path"]?.asTextOrNull()?.let(::imageUrl).orEmpty()
+            }
+        } ?: emptyList()
+
+        return AnimesPage(animeList, hasNext)
+    }
+
+    private fun executeQuery(query: String, variables: Map<String, Any?>): JsonObject {
+        val body = buildJsonObject {
+            put("query", query)
+            put(
+                "variables",
+                buildJsonObject {
+                    variables.forEach { (key, value) -> put(key, value.toJsonElement()) }
+                },
+            )
+        }.toString().toRequestBody("application/json".toMediaType())
+
+        val result = client.newCall(POST(API_URL, body = body, headers = apiHeaders)).execute().use { response ->
+            json.parseToJsonElement(response.body.string()).asJsonObjectOrNull()
+                ?: throw Exception("Respuesta GraphQL inválida")
+        }
+
+        val errorsArray = result["errors"]?.asJsonArrayOrNull()
+        if (!errorsArray.isNullOrEmpty()) {
+            val message = errorsArray.joinToString {
+                it.asJsonObjectOrNull()?.get("message")?.asTextOrNull().orEmpty()
+            }
+            throw Exception("Doramasflix GraphQL: $message")
+        }
+
+        return result["data"]?.asJsonObjectOrNull() ?: throw Exception("Respuesta GraphQL vacía")
+    }
+
+    private fun Any?.toJsonElement(): JsonElement = when (this) {
+        null -> JsonNull
+        is String -> JsonPrimitive(this)
+        is Number -> JsonPrimitive(this)
+        is Boolean -> JsonPrimitive(this)
+        is Map<*, *> -> buildJsonObject {
+            this@toJsonElement.forEach { (key, value) ->
+                put(key.toString(), value.toJsonElement())
+            }
+        }
+        is Iterable<*> -> buildJsonArray {
+            this@toJsonElement.forEach { add(it.toJsonElement()) }
+        }
+        else -> JsonPrimitive(toString())
+    }
+
+    private fun decodeEmbedUrl(tokenUrl: String): String {
+        val token = tokenUrl.substringAfterLast("/")
+        val payload = String(Base64.decode(token.split(".")[1], Base64.URL_SAFE or Base64.NO_WRAP))
+        val encoded = json.parseToJsonElement(payload).asJsonObjectOrNull()?.get("link")?.asTextOrNull()
+            ?: throw Exception("Token sin enlace")
+        val url = b64UrlDecode(encoded)
         return when {
-            query.isNotBlank() -> searchQueryRequest(query)
-            "peliculas" in genreFilter.toUriPart() -> popularMovieRequest(page)
-            "variedades" in genreFilter.toUriPart() -> popularVarietiesRequest(page)
-            else -> popularAnimeRequest(page)
+            url.startsWith("//") -> "https:$url"
+            url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true) -> url
+            url.contains(".") -> "https://$url"
+            else -> throw Exception("URL de video no valida: $url")
         }
     }
 
-    private fun searchQueryRequest(query: String): Request {
-        val fxQuery = query.replace("+", " ")
-        val body = (
-            $$"{\"operationName\":\"searchAll\",\"variables\":{\"input\":\"$$fxQuery\"},\"query\":\"query searchAll($input: String!) {\\n  " +
-                $$"searchDorama(input: $input, limit: 32) {\\n    _id\\n    slug\\n    name\\n    name_es\\n    poster_path\\n    poster\\n    " +
-                $$"__typename\\n  }\\n  searchMovie(input: $input, limit: 32) {\\n    _id\\n    name\\n    name_es\\n    slug\\n    poster_path\\n    " +
-                "poster\\n    __typename\\n  }\\n}\\n\"}"
-            ).toJsonRequestBody()
-        return POST(apiUrl, popularRequestHeaders, body)
+    private fun b64UrlDecode(value: String): String {
+        val padded = value.replace('-', '+').replace('_', '/').let {
+            it + "=".repeat((4 - it.length % 4) % 4)
+        }
+        return String(Base64.decode(padded, Base64.URL_SAFE or Base64.NO_WRAP))
     }
 
-    private fun popularMovieRequest(page: Int): Request {
-        val body = (
-            "{\"operationName\":\"listMovies\",\"variables\":{\"perPage\":32,\"sort\":\"CREATEDAT_DESC\",\"filter\":{},\"page\":$page},\"query\":\"query " +
-                $$"listMovies($page: Int, $perPage: Int, $sort: SortFindManyMovieInput, $filter: FilterFindManyMovieInput) {\\n  paginationMovie(page: $page" +
-                $$", perPage: $perPage, sort: $sort, filter: $filter) {\\n    count\\n    pageInfo {\\n      currentPage\\n      hasNextPage\\n      hasPreviousPage\\n" +
-                "      __typename\\n    }\\n    items {\\n      _id\\n      name\\n      name_es\\n      slug\\n      cast\\n      names\\n      overview\\n      " +
-                "languages\\n      popularity\\n      poster_path\\n      vote_average\\n      backdrop_path\\n      release_date\\n      runtime\\n      poster\\n      " +
-                "backdrop\\n      genres {\\n        name\\n        __typename\\n      }\\n      networks {\\n        name\\n        __typename\\n      }\\n      " +
-                "__typename\\n    }\\n    __typename\\n  }\\n}\\n\"}"
-            ).toJsonRequestBody()
+    /**
+     * Muchos hosts (VOE, Dood, Filemoon, etc.) ya no sirven el reproductor en
+     * el dominio del token, sino que redirigen con JavaScript a otro dominio.
+     * Seguimos esa redirección y buscamos una URL de media directa antes de
+     * caer en el WebView.
+     */
+    private fun resolveGenericVideos(startUrl: String, prefix: String): Pair<String, List<Video>> {
+        var url = startUrl
+        var page = fetchEmbedPage(url) ?: return startUrl to emptyList()
 
-        return POST(apiUrl, popularRequestHeaders, body)
+        repeat(3) {
+            val next = JS_REDIRECT_REGEX.find(page)?.groupValues?.getOrNull(1)
+                ?.let { url.toHttpUrl().resolve(it)?.toString() }
+                ?: return url to mediaVideos(page, url, prefix)
+            if (next == url) return url to mediaVideos(page, url, prefix)
+            url = next
+            page = fetchEmbedPage(url) ?: return url to emptyList()
+        }
+
+        return url to mediaVideos(page, url, prefix)
     }
 
-    private fun popularVarietiesRequest(page: Int): Request {
-        val body = (
-            "{\"operationName\":\"listDoramas\",\"variables\":{\"page\":$page,\"sort\":\"CREATEDAT_DESC\",\"perPage\":32,\"filter\":{\"isTVShow\":true}},\"query\":\"query " +
-                $$"listDoramas($page: Int, $perPage: Int, $sort: SortFindManyDoramaInput, $filter: FilterFindManyDoramaInput) {\\n  paginationDorama(page: $page, perPage: $perPage, " +
-                $$"sort: $sort, filter: $filter) {\\n    count\\n    pageInfo {\\n      currentPage\\n      hasNextPage\\n      hasPreviousPage\\n      __typename\\n    }\\n    " +
-                "items {\\n      _id\\n      name\\n      name_es\\n      slug\\n      cast\\n      names\\n      overview\\n      languages\\n      created_by\\n      " +
-                "popularity\\n      poster_path\\n      vote_average\\n      backdrop_path\\n      first_air_date\\n      episode_run_time\\n      isTVShow\\n      poster\\n      " +
-                "backdrop\\n      genres {\\n        name\\n        slug\\n        __typename\\n      }\\n      networks {\\n        name\\n        slug\\n        " +
-                "__typename\\n      }\\n      __typename\\n    }\\n    __typename\\n  }\\n}\\n\"}"
-            ).toJsonRequestBody()
+    private fun fetchEmbedPage(url: String): String? = runCatching {
+        client.newCall(GET(url, headers = embedHeaders)).execute().use { it.body.string() }
+    }.getOrNull()
 
-        return POST(apiUrl, popularRequestHeaders, body)
+    private fun mediaVideos(page: String, pageUrl: String, prefix: String): List<Video> {
+        val origin = pageUrl.toHttpUrl().let { "${it.scheme}://${it.host}" }
+        val referer = Headers.headersOf("Referer", pageUrl, "Origin", origin)
+        return MEDIA_URL_REGEX.findAll(page)
+            .map { it.value }
+            .distinct()
+            .filterNot { it.contains("test-videos.co.uk", ignoreCase = true) }
+            .map { mediaUrl ->
+                Video(
+                    mediaUrl,
+                    prefix + mediaUrl.substringAfterLast('/').substringBefore('?'),
+                    mediaUrl,
+                    headers = referer,
+                )
+            }
+            .toList()
     }
 
-    override fun getFilterList(): AnimeFilterList = AnimeFilterList(
-        AnimeFilter.Header("La busqueda por texto ignora el filtro"),
-        GenreFilter(),
-    )
+    /**
+     * Reproduce exactamente lo que hace el botón "Aceptar y continuar" del
+     * wrapper de embedshortener.co: una server action de Next.js que recibe
+     * el token y devuelve el iframe real. Es el mismo patrón para todos los
+     * servidores, así que sirve como fallback universal cuando no hay
+     * extractor directo.
+     */
+    private fun resolvePlayerUrl(tokenUrl: String, fallback: String): String {
+        val token = tokenUrl.substringAfterLast("/")
+        if (token.isBlank() || !tokenUrl.contains("embedshortener.co")) return fallback
 
-    private class GenreFilter :
-        UriPartFilter(
-            "Géneros",
-            arrayOf(
-                Pair("Doramas", "doramas"),
-                Pair("Películas", "peliculas"),
-                Pair("Variedades", "variedades"),
+        return runCatching {
+            val body = buildJsonArray { add(JsonPrimitive(token)) }.toString()
+                .toRequestBody("text/plain;charset=UTF-8".toMediaType())
+            val actionHeaders = Headers.headersOf(
+                "Accept", "text/x-component",
+                "Content-Type", "text/plain;charset=UTF-8",
+                "Next-Action", DECODE_PLAYER_TOKEN_ACTION,
+                "Origin", EMBEDSHORTENER_URL,
+                "Referer", tokenUrl,
+            )
+            val response = client.newCall(POST(tokenUrl, body = body, headers = actionHeaders))
+                .execute().use { it.body.string() }
+            IFRAME_URL_REGEX.find(response)?.groupValues?.getOrNull(1)
+                ?.takeIf { it.startsWith("http", ignoreCase = true) }
+                ?: fallback
+        }.getOrDefault(fallback)
+    }
+
+    private fun videosFromStreamwish(url: String, prefix: String): List<Video> {
+        val page = client.newCall(GET(url, headers = embedHeaders)).execute().use { it.body.string() }
+        val script = PACKED_SCRIPT_REGEX.find(page)?.value ?: page
+        val unpacked = if (script.contains("eval(function(p,a,c")) unpackPacked(script) else script
+        val masterUrl = HLS_LINK_REGEX.findAll(unpacked)
+            .map { it.groupValues[1] }
+            .filter { it.contains(".m3u8") || it.contains("/stream/") || it.contains("master") }
+            .mapNotNull { raw -> url.toHttpUrl().resolve(raw)?.toString() }
+            .distinct()
+            .sortedBy { candidate ->
+                when {
+                    candidate.contains("/stream/") -> 0
+                    candidate.contains("hls2") -> 1
+                    else -> 2
+                }
+            }
+            .firstOrNull() ?: return emptyList()
+        return listOf(
+            Video(
+                masterUrl,
+                prefix + "StreamWish",
+                masterUrl,
+                headers = Headers.headersOf(
+                    "Referer",
+                    url,
+                    "Origin",
+                    baseUrl,
+                ),
             ),
         )
-
-    private open class UriPartFilter(displayName: String, val vals: Array<Pair<String, String>>) : AnimeFilter.Select<String>(displayName, vals.map { it.first }.toTypedArray()) {
-        fun toUriPart() = vals[state].second
     }
 
-    private fun String.toDate(): Long = runCatching { DATE_FORMATTER.parse(trim())?.time }.getOrNull() ?: 0L
+    private fun videosFromPacked(url: String, prefix: String): List<Video> {
+        val page = client.newCall(GET(url, headers = apiHeaders)).execute().use { it.body.string() }
+        val script = PACKED_SCRIPT_REGEX.find(page)?.value ?: return emptyList()
+        val unpacked = unpackPacked(script)
 
-    override fun videoListParse(response: Response): List<Video> {
-        val document = response.asJsoup()
-        val jsonData = document.selectFirst("script:containsData({\"props\":{\"pageProps\":{)")!!.data()
-        val apolloState = json.decodeFromString<JsonObject>(jsonData).jsonObject["props"]!!.jsonObject["pageProps"]!!.jsonObject["apolloState"]!!.jsonObject
-        val episodeItem = apolloState.entries.firstOrNull { x -> x.key.contains("Episode:") }
-
-        val episode = episodeItem?.value?.jsonObject
-            ?: apolloState.entries.firstOrNull { (key, _) -> Regex("\\b(?:Movie|Dorama):[a-zA-Z0-9]+").matches(key) }?.value?.jsonObject
-
-        var linksOnline = episode?.get("links_online")?.jsonObject?.get("json")?.jsonArray
-        val bMovies = apolloState.entries.any { x -> x.key.contains("ROOT_QUERY.getMovieLinks(") }
-
-        if (bMovies && linksOnline == null) {
-            linksOnline = apolloState.entries.firstOrNull { x -> x.key.contains("ROOT_QUERY.getMovieLinks(") }
-                ?.value?.jsonObject?.get("links_online")?.jsonObject?.get("json")?.jsonArray
-        }
-
-        return linksOnline?.parallelCatchingFlatMapBlocking {
-            val link = it.jsonObject["link"]!!.jsonPrimitive.content
-            val lang = it.jsonObject["lang"]?.jsonPrimitive?.content?.getLang() ?: ""
-            serverVideoResolver(link, lang)
-        } ?: apolloState.entries.filter { x -> x.key.contains("ROOT_QUERY.listProblems(") }
-            .mapNotNull { entry ->
-                val server = entry.value.jsonObject["server"]?.jsonObject?.get("json")?.jsonObject
-                val link = server?.get("link")?.jsonPrimitive?.content
-                val lang = server?.get("lang")?.jsonPrimitive?.content?.getLang() ?: ""
-                link?.let { it to lang }
-            }.distinctBy { it.first }
-            .parallelCatchingFlatMapBlocking { (link, lang) ->
-                val finalLink = getRealLink(link)
-                serverVideoResolver(finalLink, lang)
+        return FILE_URL_REGEX.findAll(unpacked)
+            .map { it.groupValues[1] }
+            .distinct()
+            .filter { it.startsWith("http") }
+            .mapIndexed { index, videoUrl ->
+                val referer = "https://${videoUrl.toHttpUrl().host}/"
+                Video(
+                    videoUrl,
+                    "$prefix${videoUrl.substringAfterLast('/').substringBefore('?')} (${index + 1})",
+                    videoUrl,
+                    headers = Headers.headersOf("Referer", referer),
+                )
             }
+            .toList()
     }
 
-    private suspend fun getRealLink(link: String): String {
-        if (!link.contains("fkplayer.xyz")) return link
-
-        val token = client.newCall(GET(link)).awaitSuccess().useAsJsoup()
-            .selectFirst("script:containsData({\"props\":{\"pageProps\":{)")?.data()
-            ?.parseAs<TokenModel>()
-
-        val requestBody = "{\"token\":\"${token?.props?.pageProps?.token ?: token?.query?.token}\"}".toJsonRequestBody()
-
-        val headersVideo = headers.newBuilder()
-            .add("origin", "https://${link.toHttpUrl().host}")
-            .add("Content-Type", "application/json")
-            .build()
-
-        val json = client.newCall(POST("https://fkplayer.xyz/api/decoding", headersVideo, requestBody))
-            .awaitSuccess().parseAs<VideoToken>()
-
-        return String(Base64.decode(json.link, Base64.DEFAULT))
-    }
-
-    private suspend fun serverVideoResolver(url: String, prefix: String = ""): List<Video> {
-        val embedUrl = url.lowercase()
-        return when {
-            "voe" in embedUrl -> VoeExtractor(client, headers).videosFromUrl(url, " $prefix")
-
-            "ok.ru" in embedUrl || "okru" in embedUrl -> OkruExtractor(client).videosFromUrl(url, prefix = "$prefix ")
-
-            "filemoon" in embedUrl || "moonplayer" in embedUrl -> {
-                val vidHeaders = headers.newBuilder()
-                    .add("Origin", "https://${url.toHttpUrl().host}")
-                    .add("Referer", "https://${url.toHttpUrl().host}/")
-                    .build()
-                FilemoonExtractor(client).videosFromUrl(url, prefix = "$prefix Filemoon:", headers = vidHeaders)
-            }
-
-            "uqload" in embedUrl -> UqloadExtractor(client).videosFromUrl(url, prefix = prefix)
-
-            "mp4upload" in embedUrl -> Mp4uploadExtractor(client).videosFromUrl(url, prefix = "$prefix ", headers = headers)
-
-            "doodstream" in embedUrl || "dood." in embedUrl ->
-                listOf(DoodExtractor(client).videoFromUrl(url.replace("https://doodstream.com/e/", "https://dood.to/e/"), "$prefix DoodStream")!!)
-
-            "streamlare" in embedUrl -> StreamlareExtractor(client).videosFromUrl(url, prefix = prefix)
-
-            "yourupload" in embedUrl || "upload" in embedUrl -> YourUploadExtractor(client).videoFromUrl(url, headers = headers, prefix = "$prefix ")
-
-            "wishembed" in embedUrl || "streamwish" in embedUrl || "strwish" in embedUrl || "wish" in embedUrl -> {
-                val docHeaders = headers.newBuilder()
-                    .add("Origin", "https://streamwish.to")
-                    .add("Referer", "https://streamwish.to/")
-                    .build()
-                StreamWishExtractor(client, docHeaders).videosFromUrl(url, videoNameGen = { "$prefix StreamWish:$it" })
-            }
-
-            "burstcloud" in embedUrl || "burst" in embedUrl -> BurstCloudExtractor(client).videoFromUrl(url, headers = headers, prefix = "$prefix ")
-
-            "fastream" in embedUrl -> FastreamExtractor(client, headers).videosFromUrl(url, prefix = "$prefix Fastream:")
-
-            "upstream" in embedUrl -> UpstreamExtractor(client).videosFromUrl(url, prefix = "$prefix ")
-
-            "streamtape" in embedUrl || "stp" in embedUrl || "stape" in embedUrl -> listOf(StreamTapeExtractor(client).videoFromUrl(url, quality = "$prefix StreamTape")!!)
-
-            "ahvsh" in embedUrl || "streamhide" in embedUrl -> VidHideExtractor(client, headers).videosFromUrl(url, videoNameGen = { "$prefix StreamHide:$it" })
-
-            "filelions" in embedUrl || "lion" in embedUrl -> StreamWishExtractor(client, headers).videosFromUrl(url, videoNameGen = { "$prefix FileLions:$it" })
-
-            "vudeo" in embedUrl || "vudea" in embedUrl -> VudeoExtractor(client).videosFromUrl(url, "$prefix ")
-
-            else -> emptyList()
+    private fun unpackPacked(script: String): String {
+        val args = PACKED_ARGS_REGEX.find(script) ?: return script
+        val data = jsUnescape(args.groupValues[1])
+        val radix = args.groupValues[2].toIntOrNull() ?: 36
+        val dictionary = jsUnescape(args.groupValues[3]).split('|')
+        return WORD_REGEX.replace(data) { match ->
+            val index = parseRadix(match.value, radix)
+            dictionary.getOrNull(index)?.takeIf(String::isNotEmpty) ?: match.value
         }
     }
 
-    override fun List<Video>.sortVideos(): List<Video> {
-        val quality = preferences.getString(PREF_QUALITY_KEY, PREF_QUALITY_DEFAULT)!!
-        val server = preferences.getString(PREF_SERVER_KEY, PREF_SERVER_DEFAULT)!!
-        val lang = preferences.getString(PREF_LANGUAGE_KEY, PREF_LANGUAGE_DEFAULT)!!
-        return this.sortedWith(
-            compareBy(
-                { it.videoTitle.contains(lang) },
-                { it.videoTitle.contains(server, true) },
-                { it.videoTitle.contains(quality) },
-                { Regex("""(\d+)p""").find(it.videoTitle)?.groupValues?.get(1)?.toIntOrNull() ?: 0 },
-            ),
-        ).reversed()
+    private fun jsUnescape(value: String): String =
+        value.replace("\\'", "'").replace("\\\\", "\\")
+
+    private fun parseRadix(value: String, radix: Int): Int {
+        var result = 0
+        for (char in value) {
+            val digit = when {
+                char in '0'..'9' -> char - '0'
+                char in 'a'..'z' -> char - 'a' + 10
+                else -> char - 'A' + 36
+            }
+            result = result * radix + digit
+        }
+        return result
     }
 
-    override fun setupPreferenceScreen(screen: PreferenceScreen) {
-        ListPreference(screen.context).apply {
-            key = PREF_LANGUAGE_KEY
-            title = "Preferred language"
-            entries = LANGUAGE_LIST
-            entryValues = LANGUAGE_LIST
-            setDefaultValue(PREF_LANGUAGE_DEFAULT)
-            summary = "%s"
+    private fun languageLabel(code: String?): String = when (code) {
+        "36" -> "ENG"
+        "37" -> "CAST"
+        "38" -> "LAT"
+        "192" -> "SUB"
+        "1327" -> "PORT"
+        "13109" -> "COR"
+        "13110" -> "JAP"
+        "13111" -> "MAN"
+        "13112" -> "TAI"
+        "13113" -> "FIL"
+        "13114" -> "IND"
+        "343422" -> "VIET"
+        null -> "Video"
+        else -> "Lang $code"
+    }
 
-            setOnPreferenceChangeListener { _, newValue ->
-                val selected = newValue as String
-                val index = findIndexOfValue(selected)
-                val entry = entryValues[index] as String
-                preferences.edit().putString(key, entry).commit()
+    private fun imageUrl(path: String): String =
+        if (path.startsWith("http")) path else "$IMAGE_URL$path"
+
+    private fun JsonElement?.asTextOrNull(): String? = (this as? JsonPrimitive)?.content
+
+    private fun JsonElement?.asJsonObjectOrNull(): JsonObject? = this as? JsonObject
+
+    private fun JsonElement?.asJsonArrayOrNull(): JsonArray? = this as? JsonArray
+
+    private fun JsonElement?.asJsonPrimitiveOrNull(): JsonPrimitive? = this as? JsonPrimitive
+
+    private fun List<String>.toRefString(): String = joinToString("|")
+
+    private fun String.toRef(): MediaRef {
+        val parts = split("|", limit = 4)
+        return MediaRef(
+            type = parts.getOrNull(0) ?: TYPE_DORAMA,
+            slug = parts.getOrNull(1).orEmpty(),
+            id = parts.getOrNull(2).orEmpty(),
+            extra = parts.getOrNull(3).orEmpty(),
+        )
+    }
+
+    private data class MediaRef(
+        val type: String,
+        val slug: String,
+        val id: String,
+        val extra: String = "",
+    )
+
+    private data class LinkInfo(
+        val server: String,
+        val lang: String?,
+        val url: String,
+        val subtitles: List<String> = emptyList(),
+    )
+
+    companion object {
+        private const val HOST = "doramasflix.io"
+        private const val API_URL = "https://user-api.fluxcedene.net/graphql"
+        private const val IMAGE_URL = "https://image.tmdb.org/t/p/w780"
+        private const val APP_ID = "com.asiapp.doramasgo"
+        private const val EMBEDSHORTENER_URL = "https://embedshortener.co"
+        private const val DECODE_PLAYER_TOKEN_ACTION = "40845ac7230f2132e916a0a6cab98560f430182c88"
+
+        private val SERVER_NAMES = mapOf(
+            "4721" to "Primeload",
+            "576857" to "VidHide",
+            "754645645" to "Wolfstream",
+            "958695" to "Filemoon",
+            "38585" to "StreamWish",
+            "0807" to "Streamlare",
+            "0808" to "VIP",
+            "55532" to "Vudeo",
+            "765758" to "Amazon",
+            "453634" to "Mega",
+            "85740" to "Dailymotion",
+            "1999" to "HD+",
+            "2671" to "Mystream",
+            "1239" to "StreamSB",
+            "1238" to "ED Movil",
+            "1237" to "ED HD",
+            "14463" to "UpStream",
+            "1234" to "Mp4Upload",
+            "1233" to "Uqload",
+            "1230" to "Voe",
+            "8309" to "Streamtape",
+            "7286" to "Dood",
+            "3889" to "MixDrop",
+            "1113" to "Ok.ru",
+        )
+
+        private const val TYPE_DORAMA = "dorama"
+        private const val TYPE_VARIETY = "variety"
+        private const val TYPE_MOVIE = "movie"
+        private const val TYPE_EPISODE = "episode"
+
+        private const val TYPE_INDEX_MOVIE = 1
+        private const val TYPE_INDEX_VARIETY = 2
+
+        private const val SORT_POPULAR = "POPULARITY_DESC"
+        private const val SORT_LATEST = "_ID_DESC"
+
+        private const val EPISODE_LIMIT = 100
+        private const val MAX_EPISODE_PAGES = 20
+
+        private val WORD_REGEX = Regex("[0-9A-Za-z]+")
+        private val EPISODE_NUMBER_REGEX = Regex("""(\d+)[xX](\d+(?:\.\d+)?)""")
+        private val PACKED_SCRIPT_REGEX = Regex(
+            "eval\\(function\\(p,a,c,k,e,d\\).*?</script>",
+            RegexOption.DOT_MATCHES_ALL,
+        )
+        private val FILE_URL_REGEX = Regex("""file\s*:\s*["']([^"']+)["']""")
+        private val HLS_LINK_REGEX = Regex("""hls\d+["']?\s*:\s*["']([^"']+)["']""")
+        private val IFRAME_URL_REGEX = Regex("\"iframeUrl\"\\s*:\\s*\"([^\"]+)\"")
+        private val JS_REDIRECT_REGEX = Regex(
+            """(?:window\.)?location\.(?:href\s*=\s*|replace\()\s*['"](https?[^'"]+)['"]""",
+        )
+        private val MEDIA_URL_REGEX = Regex(
+            """https?://[^\s"'<>()]+?\.(?:m3u8|mp4)(?:\?[^\s"'<>()]*)?""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val PACKED_ARGS_REGEX = Regex(
+            """\('((?:\\.|[^'\\])*)',\s*(\d+),\s*\d+,\s*'((?:\\.|[^'\\])*)'\.split\('\|'\)""",
+            RegexOption.DOT_MATCHES_ALL,
+        )
+        private val NEXT_DATA_CHUNK_REGEX = Regex(
+            """self\.__next_f\.push\(\[1,"((?:\\.|[^"\\])*)"\]\)""",
+            RegexOption.DOT_MATCHES_ALL,
+        )
+
+        private val DORAMA_PAGE_QUERY = """
+            query Q(${'$'}page: Int, ${'$'}isTVShow: Boolean, ${'$'}sort: SortDorama) {
+              paginationDorama(page: ${'$'}page, limit: 24, sort: ${'$'}sort, filter: { isTVShow: ${'$'}isTVShow }) {
+                pageInfo { hasNextPage }
+                items { _id slug name name_es poster_path }
+              }
             }
-        }.also(screen::addPreference)
+        """.trimIndent()
 
-        ListPreference(screen.context).apply {
-            key = PREF_QUALITY_KEY
-            title = "Preferred quality"
-            entries = QUALITY_LIST
-            entryValues = QUALITY_LIST
-            setDefaultValue(PREF_QUALITY_DEFAULT)
-            summary = "%s"
-
-            setOnPreferenceChangeListener { _, newValue ->
-                val selected = newValue as String
-                val index = findIndexOfValue(selected)
-                val entry = entryValues[index] as String
-                preferences.edit().putString(key, entry).commit()
+        private val MOVIE_PAGE_QUERY = """
+            query Q(${'$'}page: Int, ${'$'}sort: SortMovie) {
+              paginationMovie(page: ${'$'}page, limit: 24, sort: ${'$'}sort) {
+                pageInfo { hasNextPage }
+                items { _id slug name name_es poster_path }
+              }
             }
-        }.also(screen::addPreference)
+        """.trimIndent()
 
-        ListPreference(screen.context).apply {
-            key = PREF_SERVER_KEY
-            title = "Preferred server"
-            entries = SERVER_LIST
-            entryValues = SERVER_LIST
-            setDefaultValue(PREF_SERVER_DEFAULT)
-            summary = "%s"
-
-            setOnPreferenceChangeListener { _, newValue ->
-                val selected = newValue as String
-                val index = findIndexOfValue(selected)
-                val entry = entryValues[index] as String
-                preferences.edit().putString(key, entry).commit()
+        private val DORAMA_SEARCH_QUERY = """
+            query Q(${'$'}input: String!, ${'$'}isTVShow: Boolean, ${'$'}page: Int, ${'$'}sort: SortDorama) {
+              searchFullDoramas(
+                input: ${'$'}input
+                filter: { isTVShow: ${'$'}isTVShow }
+                page: ${'$'}page
+                perPage: 24
+                sort: ${'$'}sort
+              ) {
+                pageInfo { hasNextPage }
+                items { _id slug name name_es poster_path }
+              }
             }
-        }.also(screen::addPreference)
+        """.trimIndent()
+
+        private val MOVIE_SEARCH_QUERY = """
+            query Q(${'$'}input: String!, ${'$'}page: Int, ${'$'}sort: SortMovie) {
+              searchFullMovies(input: ${'$'}input, page: ${'$'}page, perPage: 24, sort: ${'$'}sort) {
+                pageInfo { hasNextPage }
+                items { _id slug name name_es poster_path }
+              }
+            }
+        """.trimIndent()
+
+        private val DORAMA_DETAIL_QUERY = """
+            query Q(${'$'}slug: String!) {
+              detailDorama(filter: { slug: ${'$'}slug }) {
+                _id
+                name
+                name_es
+                overview
+                poster_path
+                isFinish
+                genres { name }
+              }
+            }
+        """.trimIndent()
+
+        private val SEASONS_QUERY = """
+            query Q(${'$'}slug: String!) {
+              detailDorama(filter: { slug: ${'$'}slug }) {
+                _id
+                seasons { season_number }
+              }
+            }
+        """.trimIndent()
+
+        private val SEASONS_MIN_QUERY = """
+            query Q(${'$'}slug: String!) {
+              detailDorama(filter: { slug: ${'$'}slug }) { _id }
+            }
+        """.trimIndent()
+
+        private val MOVIE_DETAIL_QUERY = """
+            query Q(${'$'}slug: String!) {
+              detailMovie(filter: { slug: ${'$'}slug }) {
+                _id
+                name
+                name_es
+                overview
+                poster_path
+                genres { name }
+              }
+            }
+        """.trimIndent()
+
+        private val EPISODES_QUERY = """
+            query Q(${'$'}id: ID!, ${'$'}season: Int, ${'$'}page: Int) {
+              paginationEpisode(
+                page: ${'$'}page
+                limit: 100
+                sort: NUMBER_ASC
+                filter: { serie_id: ${'$'}id, season_number: ${'$'}season }
+              ) {
+                pageInfo { hasNextPage }
+                items { _id slug episode_number name name_es air_date }
+              }
+            }
+        """.trimIndent()
+
+        private val EPISODES_MIN_QUERY = """
+            query Q(${'$'}id: ID!, ${'$'}season: Int, ${'$'}page: Int) {
+              paginationEpisode(
+                page: ${'$'}page
+                limit: 100
+                sort: NUMBER_ASC
+                filter: { serie_id: ${'$'}id, season_number: ${'$'}season }
+              ) {
+                pageInfo { hasNextPage }
+                items { _id slug name name_es air_date }
+              }
+            }
+        """.trimIndent()
+
+        private val EPISODE_LINKS_QUERY = """
+            query Q(${'$'}id: ID!) {
+              getEpisodeLinks(id: ${'$'}id, app: "$APP_ID") {
+                links_online { server lang link is_recommended subtitles { language_code type } }
+              }
+            }
+        """.trimIndent()
+
+        private val MOVIE_LINKS_QUERY = """
+            query Q(${'$'}id: ID!) {
+              getMovieLinks(id: ${'$'}id, app: "$APP_ID") {
+                links_online { server lang link is_recommended subtitles { language_code type } }
+              }
+            }
+        """.trimIndent()
     }
 }
