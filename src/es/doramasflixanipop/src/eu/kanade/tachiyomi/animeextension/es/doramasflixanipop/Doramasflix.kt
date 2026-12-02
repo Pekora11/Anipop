@@ -1,6 +1,7 @@
 ﻿package eu.kanade.tachiyomi.animeextension.es.doramasflixanipop
 
 import android.util.Base64
+import androidx.preference.PreferenceScreen
 import aniyomi.lib.burstcloudextractor.BurstCloudExtractor
 import aniyomi.lib.dailymotionextractor.DailymotionExtractor
 import aniyomi.lib.doodextractor.DoodExtractor
@@ -17,6 +18,7 @@ import aniyomi.lib.uqloadextractor.UqloadExtractor
 import aniyomi.lib.vidhideextractor.VidHideExtractor
 import aniyomi.lib.vudeoextractor.VudeoExtractor
 import aniyomi.lib.youruploadextractor.YourUploadExtractor
+import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
@@ -27,6 +29,8 @@ import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
 import keiyoushi.annotation.Source
 import keiyoushi.utils.AnimeHttpLegacySource
+import keiyoushi.utils.addListPreference
+import keiyoushi.utils.getPreferencesLazy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -50,11 +54,28 @@ import okhttp3.Response
 import uy.kohesive.injekt.injectLazy
 
 @Source
-abstract class Doramasflix : AnimeHttpLegacySource() {
+abstract class Doramasflix :
+    AnimeHttpLegacySource(),
+    ConfigurableAnimeSource {
 
     override val supportsLatest = true
 
     private val json: Json by injectLazy()
+
+    private val preferences by getPreferencesLazy()
+
+    // El usuario puede elegir qué servidor se coloca primero en la lista de
+    // vídeos. No se elimina ninguno: solo cambia el orden.
+    override fun setupPreferenceScreen(screen: PreferenceScreen) {
+        screen.addListPreference(
+            key = PREF_PREFERRED_SERVER,
+            default = PREF_SERVER_AUTO,
+            title = "Servidor preferido",
+            summary = "%s",
+            entries = PREFERRED_SERVER_NAMES,
+            entryValues = PREFERRED_SERVER_VALUES,
+        )
+    }
 
     private val apiHeaders: Headers by lazy {
         headers.newBuilder().apply {
@@ -292,11 +313,9 @@ abstract class Doramasflix : AnimeHttpLegacySource() {
         val links = (htmlLinks + apiLinks).distinctBy { it.url }
         if (links.isEmpty()) return emptyList()
 
-        val videos = java.util.Collections.synchronizedList(mutableListOf<Video>())
-
         // Los servidores se resuelven en paralelo: Primeload/Byse pueden tardar
         // decenas de segundos y, en serie, bloqueaban al resto (lista vacía).
-        coroutineScope {
+        val resolved = coroutineScope {
             links.map { link ->
                 async(Dispatchers.IO) {
                     val rawUrl = link.url
@@ -308,7 +327,7 @@ abstract class Doramasflix : AnimeHttpLegacySource() {
                         .orEmpty()
                     val prefix = "$lang$subs · "
 
-                    runCatching {
+                    val produced = runCatching {
                         val embedUrl = decodeEmbedUrl(rawUrl)
                         val host = embedUrl.toHttpUrl().host
                         val found = when (server) {
@@ -400,20 +419,31 @@ abstract class Doramasflix : AnimeHttpLegacySource() {
                             // Los hosts cambian de dominio mediante redirecciones JS y los
                             // extractores antiguos se quedan sin vídeos. Seguimos esas
                             // redirecciones y buscamos el medio directamente.
-                            resolveGenericVideos(embedUrl, prefix).second.let(videos::addAll)
+                            resolveGenericVideos(embedUrl, prefix).second
                         } else {
-                            videos.addAll(found)
+                            found
                         }
                     }.onFailure {
                         // No añadimos entradas WebView: en Aniyomi 0.18 un vídeo con
                         // videoUrl nulo se convierte en "null" y el reproductor marca
                         // todas las opciones como error ("No available videos").
-                    }
+                    }.getOrDefault(emptyList())
+
+                    link to produced
                 }
             }.awaitAll()
         }
 
-        return videos.toList()
+        val preferred = preferences.getString(PREF_PREFERRED_SERVER, PREF_SERVER_AUTO).orEmpty()
+        if (preferred == PREF_SERVER_AUTO) {
+            return resolved.flatMap { it.second }
+        }
+
+        // Orden estable: los enlaces del servidor preferido pasan al principio
+        // y el resto conserva el orden original.
+        return resolved
+            .sortedBy { (link, _) -> if (link.server == preferred) 0 else 1 }
+            .flatMap { it.second }
     }
 
     private fun fetchLinksFromApi(ref: MediaRef): List<LinkInfo> {
@@ -846,6 +876,29 @@ abstract class Doramasflix : AnimeHttpLegacySource() {
     )
 
     companion object {
+        private const val PREF_PREFERRED_SERVER = "preferred_server"
+        private const val PREF_SERVER_AUTO = ""
+
+        private val PREFERRED_SERVER_NAMES = listOf(
+            "Automático (sin preferencia)",
+            "VOE",
+            "Filemoon",
+            "Primeload",
+            "Dood",
+            "StreamWish",
+            "MixDrop",
+        )
+
+        private val PREFERRED_SERVER_VALUES = listOf(
+            PREF_SERVER_AUTO,
+            "1230",
+            "958695",
+            "4721",
+            "7286",
+            "38585",
+            "3889",
+        )
+
         private const val HOST = "doramasflix.io"
         private const val API_URL = "https://user-api.fluxcedene.net/graphql"
         private const val IMAGE_URL = "https://image.tmdb.org/t/p/w780"
