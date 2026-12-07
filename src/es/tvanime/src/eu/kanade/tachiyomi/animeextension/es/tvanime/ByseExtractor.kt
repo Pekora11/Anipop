@@ -116,7 +116,7 @@ class ByseExtractor(
             put("viewer_id", attestation["viewer_id"]?.jsonPrimitive?.content.orEmpty())
             put("device_id", attestation["device_id"]?.jsonPrimitive?.content.orEmpty())
             attestation["confidence"]?.let { put("confidence", it) }
-        }.toString()
+        } // JsonObject: el servidor exige un objeto, no un string ("invalid request body" -> 400)
 
         val captchaText = post("$baseUrl/api/videos/$code/embed/captcha", "{}", embedHeaders)
         val captcha = json.parseToJsonElement(captchaText).jsonObject

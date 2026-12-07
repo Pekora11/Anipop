@@ -218,7 +218,7 @@ abstract class TVAnime :
                     // DIAGNÓSTICO TEMPORAL: se muestra el motivo del fallo como un "video" más.
                     return@parallelCatchingFlatMap listOf(debugVideo("$label: ${e::class.simpleName} ${e.message.orEmpty().take(70)}"))
                 }
-                result.ifEmpty { listOf(debugVideo("$label: sin videos (${link.url.take(60)})")) }
+                result
             }
             .sortVideos()
     }
@@ -257,14 +257,16 @@ abstract class TVAnime :
     private fun originOf(url: String): String? = url.toHttpUrlOrNull()?.let { "${it.scheme}://${it.host}" }
 
     /**
-     * Headers como los del navegador en el mismo origen. El CDN de HLS exige
-     * `Sec-Fetch-Site: same-origin` (y un `Accept` comodín) incluso en los segmentos; sin
-     * ellos responde 403 con una página HTML en lugar del fMP4.
+     * Headers de navegador para el HLS de zilla. Los segmentos (/segs/<id>/000.html) están detrás de
+     * Cloudflare, que responde 403 si falta `Sec-Fetch-Site: same-origin` (verificado con el log:
+     * solo con Referer/UA/Accept -> 403; añadiendo ese header -> 200 y fMP4 real).
      */
     private fun headersFor(referer: String): Headers = headers.newBuilder()
         .set("Referer", referer)
         .set("Accept", "*/*")
         .set("Sec-Fetch-Site", "same-origin")
+        .set("Sec-Fetch-Mode", "cors")
+        .set("Sec-Fetch-Dest", "empty")
         .build()
 
     private fun isReachable(url: String, requestHeaders: Headers): Boolean = runCatching {
@@ -274,8 +276,8 @@ abstract class TVAnime :
     private fun hlsVideos(url: String, prefix: String): List<Video> {
         val playlistUrl = url.replace("/play/", "/m3u8/")
 
-        // El servidor (zilla) valida el Referer: en los segmentos (/segs/<id>/000.html, fMP4)
-        // el navegador envía la URL exacta del .m3u8. Con cualquier otro Referer responde 403.
+        // El .m3u8 es una media playlist (EXT-X-MAP + segmentos .html que en realidad son fMP4).
+        // Los mismos headers se usan para el manifest y para cada segmento.
         val candidates = listOf(playlistUrl, url, "$baseUrl/")
             .distinct()
             .map(::headersFor)
@@ -442,7 +444,7 @@ abstract class TVAnime :
     private val pixelDrainExtractor by lazy { PixelDrainExtractor() }
     private val universalExtractor by lazy { UniversalExtractor(client) }
     private val byseExtractor by lazy { ByseExtractor(client, json, baseUrl.toHttpUrl().host) }
-    private val upnShareExtractor by lazy { UpnShareExtractor(client, headers, json, "$baseUrl/") }
+    private val upnShareExtractor by lazy { UpnShareExtractor(client, headers, json) }
 
     override fun setupPreferenceScreen(screen: PreferenceScreen) {
         screen.addListPreference(
