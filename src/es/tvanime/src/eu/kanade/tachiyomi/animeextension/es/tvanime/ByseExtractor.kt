@@ -163,11 +163,15 @@ class ByseExtractor(
             Video(
                 videoUrl = url,
                 videoTitle = "$prefix Byse $quality",
+                // embedOrigin es solo el host ("tvanime.tv"), sin esquema: un Origin/Referer así
+                // es inválido y el CDN responde 403. Se usan los del propio embed de Byse.
                 headers = Headers.headersOf(
+                    "User-Agent",
+                    ua,
                     "Origin",
-                    embedOrigin,
+                    baseUrl,
                     "Referer",
-                    "$embedOrigin/",
+                    embedUrl,
                 ),
             )
         }

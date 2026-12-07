@@ -243,20 +243,40 @@ abstract class TVAnime :
         }
     }
 
+    private fun originOf(url: String): String? = url.toHttpUrlOrNull()?.let { "${it.scheme}://${it.host}" }
+
+    /** Headers que imitan al navegador: Referer/Origin apuntan a la página que contiene el reproductor. */
+    private fun headersFor(referer: String): Headers = headers.newBuilder()
+        .set("Referer", referer)
+        .apply { originOf(referer)?.let { set("Origin", it) } }
+        .build()
+
+    private fun isReachable(url: String, requestHeaders: Headers): Boolean = runCatching {
+        client.newCall(GET(url, requestHeaders)).execute().use { it.isSuccessful }
+    }.getOrDefault(false)
+
     private fun hlsVideos(url: String, prefix: String): List<Video> {
         val playlistUrl = url.replace("/play/", "/m3u8/")
+
+        // El 403 aparece cuando el servidor HLS recibe un Referer/Origin que no espera.
+        // Se prueban primero los del propio reproductor y por último los de TVAnime.
+        val candidates = listOfNotNull(originOf(url)?.let { "$it/" }, url, "$baseUrl/")
+            .distinct()
+            .map(::headersFor)
+        val hlsHeaders = candidates.firstOrNull { isReachable(playlistUrl, it) } ?: candidates.first()
+
         return runCatching {
             playlistUtils.extractFromHls(
                 playlistUrl,
-                referer = "$baseUrl/",
-                masterHeaders = mediaHeaders,
-                videoHeaders = mediaHeaders,
+                referer = hlsHeaders["Referer"].orEmpty(),
+                masterHeaders = hlsHeaders,
+                videoHeaders = hlsHeaders,
                 videoNameGen = { quality ->
                     if (quality.equals("Video", true)) "${prefix}HLS" else "$prefix HLS $quality"
                 },
             )
         }.getOrDefault(emptyList()).ifEmpty {
-            listOf(Video(videoUrl = playlistUrl, videoTitle = "${prefix}HLS", headers = mediaHeaders))
+            listOf(Video(videoUrl = playlistUrl, videoTitle = "${prefix}HLS", headers = hlsHeaders))
         }
     }
 
@@ -299,12 +319,13 @@ abstract class TVAnime :
         .flatMap { video ->
             if (!video.videoUrl.contains(".m3u8", true)) return@flatMap listOf(video)
 
+            val byseHeaders = video.headers ?: mediaHeaders
             runCatching {
                 playlistUtils.extractFromHls(
                     video.videoUrl,
-                    referer = "$baseUrl/",
-                    masterHeaders = mediaHeaders,
-                    videoHeaders = mediaHeaders,
+                    referer = byseHeaders["Referer"].orEmpty(),
+                    masterHeaders = byseHeaders,
+                    videoHeaders = byseHeaders,
                     videoNameGen = { quality ->
                         if (quality.equals("Video", true)) "${prefix}Byse" else "$prefix Byse $quality"
                     },

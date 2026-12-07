@@ -47,7 +47,10 @@ class UpnShareExtractor(
         val embedUrl = resolved.toHttpUrlOrNull() ?: return emptyList()
         val slug = embedUrl.pathSegments.lastOrNull()?.takeIf(String::isNotBlank) ?: return emptyList()
         val streamUrl = "${embedUrl.scheme}://${embedUrl.host}/api/stream?s=$slug"
-        val streamHeaders = headers.newBuilder().set("Referer", resolved).build()
+        val streamHeaders = headers.newBuilder()
+            .set("Referer", resolved)
+            .set("Origin", "${embedUrl.scheme}://${embedUrl.host}")
+            .build()
         val data = runCatching {
             json.parseToJsonElement(client.get(streamUrl, streamHeaders).bodyString())
                 .jsonObject["data"]?.jsonObject
