@@ -256,9 +256,15 @@ abstract class TVAnime :
 
     private fun originOf(url: String): String? = url.toHttpUrlOrNull()?.let { "${it.scheme}://${it.host}" }
 
-    /** Headers como los del navegador en el mismo origen: solo Referer, sin Origin. */
+    /**
+     * Headers como los del navegador en el mismo origen. El CDN de HLS exige
+     * `Sec-Fetch-Site: same-origin` (y un `Accept` comodín) incluso en los segmentos; sin
+     * ellos responde 403 con una página HTML en lugar del fMP4.
+     */
     private fun headersFor(referer: String): Headers = headers.newBuilder()
         .set("Referer", referer)
+        .set("Accept", "*/*")
+        .set("Sec-Fetch-Site", "same-origin")
         .build()
 
     private fun isReachable(url: String, requestHeaders: Headers): Boolean = runCatching {
