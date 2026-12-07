@@ -210,9 +210,20 @@ abstract class TVAnime :
         if (servers.isEmpty()) return emptyList()
 
         return servers
-            .parallelCatchingFlatMap { resolveServer(it) }
+            .parallelCatchingFlatMap { link ->
+                val label = link.name.ifBlank { link.provider.ifBlank { "Servidor" } }
+                val result = try {
+                    resolveServer(link)
+                } catch (e: Exception) {
+                    // DIAGNÓSTICO TEMPORAL: se muestra el motivo del fallo como un "video" más.
+                    return@parallelCatchingFlatMap listOf(debugVideo("$label: ${e::class.simpleName} ${e.message.orEmpty().take(70)}"))
+                }
+                result.ifEmpty { listOf(debugVideo("$label: sin videos (${link.url.take(60)})")) }
+            }
             .sortVideos()
     }
+
+    private fun debugVideo(message: String) = Video(videoUrl = "https://tvanime.invalid/debug", videoTitle = "⚠ $message")
 
     private suspend fun resolveServer(link: ServerLink): List<Video> {
         val prefix = "${link.language.ifBlank { "SUB" }} · "
@@ -245,10 +256,9 @@ abstract class TVAnime :
 
     private fun originOf(url: String): String? = url.toHttpUrlOrNull()?.let { "${it.scheme}://${it.host}" }
 
-    /** Headers que imitan al navegador: Referer/Origin apuntan a la página que contiene el reproductor. */
+    /** Headers como los del navegador en el mismo origen: solo Referer, sin Origin. */
     private fun headersFor(referer: String): Headers = headers.newBuilder()
         .set("Referer", referer)
-        .apply { originOf(referer)?.let { set("Origin", it) } }
         .build()
 
     private fun isReachable(url: String, requestHeaders: Headers): Boolean = runCatching {
@@ -258,9 +268,9 @@ abstract class TVAnime :
     private fun hlsVideos(url: String, prefix: String): List<Video> {
         val playlistUrl = url.replace("/play/", "/m3u8/")
 
-        // El 403 aparece cuando el servidor HLS recibe un Referer/Origin que no espera.
-        // Se prueban primero los del propio reproductor y por último los de TVAnime.
-        val candidates = listOfNotNull(originOf(url)?.let { "$it/" }, url, "$baseUrl/")
+        // El servidor (zilla) valida el Referer: en los segmentos (/segs/<id>/000.html, fMP4)
+        // el navegador envía la URL exacta del .m3u8. Con cualquier otro Referer responde 403.
+        val candidates = listOf(playlistUrl, url, "$baseUrl/")
             .distinct()
             .map(::headersFor)
         val hlsHeaders = candidates.firstOrNull { isReachable(playlistUrl, it) } ?: candidates.first()
@@ -268,7 +278,7 @@ abstract class TVAnime :
         return runCatching {
             playlistUtils.extractFromHls(
                 playlistUrl,
-                referer = hlsHeaders["Referer"].orEmpty(),
+                referer = "", // vacío: así la librería no añade Origin ni cambia nuestro Referer
                 masterHeaders = hlsHeaders,
                 videoHeaders = hlsHeaders,
                 videoNameGen = { quality ->
