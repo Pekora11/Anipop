@@ -275,7 +275,7 @@ abstract class TVAnime :
             .map(::headersFor)
         val hlsHeaders = candidates.firstOrNull { isReachable(playlistUrl, it) } ?: candidates.first()
 
-        return runCatching {
+        val videos = runCatching {
             playlistUtils.extractFromHls(
                 playlistUrl,
                 referer = "", // vacío: así la librería no añade Origin ni cambia nuestro Referer
@@ -287,6 +287,16 @@ abstract class TVAnime :
             )
         }.getOrDefault(emptyList()).ifEmpty {
             listOf(Video(videoUrl = playlistUrl, videoTitle = "${prefix}HLS", headers = hlsHeaders))
+        }
+
+        // Los segmentos se sirven como ".../000.html" (aunque son fMP4). FFmpeg bloquea por
+        // seguridad las extensiones que no reconoce como multimedia ("Loading failed"), así que
+        // se desactiva esa comprobación para este servidor.
+        return videos.map { video ->
+            video.copy(
+                mpvArgs = video.mpvArgs.filterNot { it.first == "demuxer-lavf-o" } +
+                    ("demuxer-lavf-o" to "extension_picky=0,allowed_segment_extensions=ALL,allowed_extensions=ALL"),
+            )
         }
     }
 

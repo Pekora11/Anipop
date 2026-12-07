@@ -34,27 +34,38 @@ class UpnShareExtractor(
     suspend fun videosFromUrl(url: String, prefix: String = ""): List<Video> {
         val playerUrl = url.toHttpUrl()
         val origin = "${playerUrl.scheme}://${playerUrl.host}"
-        val file = playerUrl.fragment?.substringBefore("&")?.takeIf(String::isNotBlank) ?: return emptyList()
+        val file = playerUrl.fragment?.substringBefore("&")?.takeIf(String::isNotBlank)
+            ?: throw Exception("UPNShare: la URL no trae id ($url)")
+
+        // La API se consulta desde dentro del reproductor, así que Referer/Origin son los suyos.
+        val apiHeaders = headers.newBuilder()
+            .set("Referer", "$origin/")
+            .set("Origin", origin)
+            .set("Accept", "application/json, text/plain, */*")
+            .build()
 
         val resolveUrl = "$origin/api/public/resolve".toHttpUrl().newBuilder()
             .addQueryParameter("file1", file)
             .build()
+        val resolveBody = runCatching { client.get(resolveUrl, apiHeaders).bodyString() }
+            .getOrElse { throw Exception("UPNShare resolve: ${it.message.orEmpty().take(80)}") }
         val resolved = runCatching {
-            json.parseToJsonElement(client.get(resolveUrl, headers).bodyString())
-                .jsonObject["url"]?.jsonPrimitive?.contentOrNull
-        }.getOrNull() ?: return emptyList()
+            json.parseToJsonElement(resolveBody).jsonObject["url"]?.jsonPrimitive?.contentOrNull
+        }.getOrNull() ?: throw Exception("UPNShare resolve sin url: ${resolveBody.take(80)}")
 
-        val embedUrl = resolved.toHttpUrlOrNull() ?: return emptyList()
-        val slug = embedUrl.pathSegments.lastOrNull()?.takeIf(String::isNotBlank) ?: return emptyList()
+        val embedUrl = resolved.toHttpUrlOrNull() ?: throw Exception("UPNShare url invalida: ${resolved.take(60)}")
+        val slug = embedUrl.pathSegments.lastOrNull()?.takeIf(String::isNotBlank)
+            ?: throw Exception("UPNShare sin slug: ${resolved.take(60)}")
         val streamUrl = "${embedUrl.scheme}://${embedUrl.host}/api/stream?s=$slug"
         val streamHeaders = headers.newBuilder()
             .set("Referer", resolved)
             .set("Origin", "${embedUrl.scheme}://${embedUrl.host}")
             .build()
+        val streamBody = runCatching { client.get(streamUrl, streamHeaders).bodyString() }
+            .getOrElse { throw Exception("UPNShare stream: ${it.message.orEmpty().take(80)}") }
         val data = runCatching {
-            json.parseToJsonElement(client.get(streamUrl, streamHeaders).bodyString())
-                .jsonObject["data"]?.jsonObject
-        }.getOrNull() ?: return emptyList()
+            json.parseToJsonElement(streamBody).jsonObject["data"]?.jsonObject
+        }.getOrNull() ?: throw Exception("UPNShare stream sin data: ${streamBody.take(80)}")
 
         val candidates = buildList {
             listOf("file", "url", "src", "stream", "hls").forEach { key ->
@@ -68,6 +79,8 @@ class UpnShareExtractor(
                     ?.let(::add)
             }
         }.distinct()
+
+        if (candidates.isEmpty()) throw Exception("UPNShare sin fuentes. Claves: ${data.keys}")
 
         return candidates.flatMap { candidate ->
             if (!candidate.contains(".m3u8", true)) {

@@ -136,7 +136,7 @@ class ByseExtractor(
         val playbackBody = buildJsonObject { put("fingerprint", fingerprint) }.toString()
         val playbackText = post("$baseUrl/api/videos/$code/embed/playback", playbackBody, playbackHeaders)
         val playback = json.parseToJsonElement(playbackText).jsonObject["playback"]?.jsonObject
-            ?: throw Exception("Byse: playback ausente")
+            ?: throw Exception("Byse: playback ausente -> ${playbackText.take(90)}")
 
         val version = playback["version"]?.jsonPrimitive?.content?.toIntOrNull()
             ?: throw Exception("Byse: version ausente")
