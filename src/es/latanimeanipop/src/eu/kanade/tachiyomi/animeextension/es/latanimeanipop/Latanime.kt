@@ -1,4 +1,4 @@
-package eu.kanade.tachiyomi.animeextension.es.latanime
+package eu.kanade.tachiyomi.animeextension.es.latanimeanipop
 
 import android.util.Base64
 import aniyomi.lib.doodextractor.DoodExtractor

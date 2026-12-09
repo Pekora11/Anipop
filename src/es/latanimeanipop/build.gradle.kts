@@ -5,14 +5,14 @@ plugins {
 }
 
 yuzono {
-    name = "Latanime"
+    name = "Latanime Anipop"
     versionCode = 1
     contentWarning = ContentWarning.MIXED
     libVersion = "16"
 
     source {
         lang = "es"
-        name = "Latanime"
+        name = "Latanime Anipop"
         id = 6843653112000000201L
         baseUrl = "https://latanime.org"
         versionId = 1
