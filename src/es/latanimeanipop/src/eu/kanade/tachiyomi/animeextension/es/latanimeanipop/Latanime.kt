@@ -34,7 +34,9 @@ import okhttp3.OkHttpClient
 import java.util.Locale
 
 @Source
-abstract class Latanime : AniSource(), ConfigurableAnimeSource {
+abstract class Latanime :
+    AniSource(),
+    ConfigurableAnimeSource {
 
     private val preferences: SharedPreferences by getPreferencesLazy()
 
