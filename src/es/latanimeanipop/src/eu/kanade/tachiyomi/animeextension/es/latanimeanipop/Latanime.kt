@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.animeextension.es.latanimeanipop
 
+import android.content.SharedPreferences
 import android.util.Base64
+import androidx.preference.PreferenceScreen
 import aniyomi.lib.doodextractor.DoodExtractor
 import aniyomi.lib.filemoonextractor.FilemoonExtractor
 import aniyomi.lib.luluextractor.LuluExtractor
@@ -10,6 +12,7 @@ import aniyomi.lib.mp4uploadextractor.Mp4uploadExtractor
 import aniyomi.lib.universalextractor.UniversalExtractor
 import aniyomi.lib.uqloadextractor.UqloadExtractor
 import aniyomi.lib.voeextractor.VoeExtractor
+import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
@@ -22,6 +25,8 @@ import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.AniSource
 import keiyoushi.source.model.SAnimeUpdate
+import keiyoushi.utils.addListPreference
+import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.useAsJsoup
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -29,7 +34,20 @@ import okhttp3.OkHttpClient
 import java.util.Locale
 
 @Source
-abstract class Latanime : AniSource() {
+abstract class Latanime : AniSource(), ConfigurableAnimeSource {
+
+    private val preferences: SharedPreferences by getPreferencesLazy()
+
+    override fun setupPreferenceScreen(screen: PreferenceScreen) {
+        screen.addListPreference(
+            key = PREF_SERVER_KEY,
+            default = PREF_SERVER_AUTO,
+            title = "Servidor preferido",
+            summary = "%s",
+            entries = SERVER_NAMES,
+            entryValues = SERVER_VALUES,
+        )
+    }
 
     override val supportsLatest = true
 
@@ -181,7 +199,7 @@ abstract class Latanime : AniSource() {
         val episodeUrl = baseUrl + episode.url
         val document = client.get(episodeUrl).useAsJsoup()
 
-        return document.select("a.play-video[data-player]")
+        val hosters = document.select("a.play-video[data-player]")
             .mapNotNull { anchor ->
                 val player = decodePlayer(anchor.attr("data-player")) ?: return@mapNotNull null
                 Hoster(
@@ -191,6 +209,21 @@ abstract class Latanime : AniSource() {
                 )
             }
             .distinctBy(Hoster::hosterUrl)
+
+        val preferred = preferences.getString(PREF_SERVER_KEY, PREF_SERVER_AUTO).orEmpty()
+        if (preferred.isBlank()) return hosters
+
+        // Move the chosen server to the front; preserve the site's order for all others.
+        return hosters.sortedBy { hoster ->
+            if (hosterMatches(hoster, preferred)) 0 else 1
+        }
+    }
+
+    private fun hosterMatches(hoster: Hoster, preferred: String): Boolean {
+        val host = hoster.hosterUrl.toHttpUrlOrNull()?.host?.lowercase(Locale.ROOT).orEmpty()
+        val name = hoster.hosterName.lowercase(Locale.ROOT)
+        val aliases = SERVER_ALIASES[preferred].orEmpty()
+        return aliases.any { alias -> host.contains(alias) || name.contains(alias) }
     }
 
     override suspend fun fetchVideoList(hoster: Hoster): List<Video> {
@@ -258,6 +291,42 @@ abstract class Latanime : AniSource() {
     private val universal by lazy { UniversalExtractor(client) }
 
     private companion object {
+        const val PREF_SERVER_KEY = "preferred_server"
+        const val PREF_SERVER_AUTO = ""
+
+        val SERVER_NAMES = arrayOf(
+            "Automático (orden del sitio)",
+            "Dood",
+            "Filemoon",
+            "Lulu",
+            "Mega",
+            "MixDrop",
+            "MP4Upload",
+            "Uqload",
+            "VOE",
+        )
+        val SERVER_VALUES = arrayOf(
+            PREF_SERVER_AUTO,
+            "dood",
+            "filemoon",
+            "lulu",
+            "mega",
+            "mixdrop",
+            "mp4upload",
+            "uqload",
+            "voe",
+        )
+        val SERVER_ALIASES = mapOf(
+            "dood" to listOf("dood", "dsvplay", "ds2play"),
+            "filemoon" to listOf("filemoon", "fviplions"),
+            "lulu" to listOf("lulu"),
+            "mega" to listOf("mega.nz", "mega.co.nz"),
+            "mixdrop" to listOf("mixdrop", "mxdrop"),
+            "mp4upload" to listOf("mp4upload"),
+            "uqload" to listOf("uqload"),
+            "voe" to listOf("voe", "tubelessceliolymph"),
+        )
+
         val EPISODE_NUMBER_REGEX = Regex("""-episodio-(\d+(?:\.\d+)?)""", RegexOption.IGNORE_CASE)
         val EPISODE_LABEL_REGEX = Regex("""(?:cap[ií]tulo|episodio|pel[ií]cula)\s*(\d+(?:\.\d+)?)""", RegexOption.IGNORE_CASE)
 
