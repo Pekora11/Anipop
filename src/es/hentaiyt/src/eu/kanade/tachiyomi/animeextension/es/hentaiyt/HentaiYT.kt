@@ -144,7 +144,11 @@ abstract class HentaiYT : AniSource() {
         val containerUrl = document.selectFirst("iframe[src*='container.php']")?.absUrl("src")
             ?: document.selectFirst("iframe[src]")?.absUrl("src")
             ?: return emptyList()
-        val player = client.get(containerUrl).useAsJsoup()
+        // PlayHYT only includes its server buttons after the intro screen is opened.
+        val playerUrl = containerUrl.toHttpUrl().newBuilder()
+            .setQueryParameter("open", "1")
+            .build()
+        val player = client.get(playerUrl.toString()).useAsJsoup()
         return player.select("[data-player-url]").mapNotNull { server ->
             val url = server.attr("data-player-url").takeIf(String::isNotBlank) ?: return@mapNotNull null
             Hoster(

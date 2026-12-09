@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "HentaiYT"
-    versionCode = 2
+    versionCode = 3
     contentWarning = ContentWarning.NSFW
     libVersion = "16"
 
