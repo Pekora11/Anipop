@@ -30,9 +30,9 @@ abstract class HentaiYT : AniSource() {
     private val playlistUtils by lazy { PlaylistUtils(client, headers) }
     private val byse by lazy { ByseExtractor(client, json) }
 
-    override suspend fun getPopularAnime(page: Int): AnimesPage = fetchAnimePage("/ranking/", page)
+    override suspend fun getPopularAnime(page: Int): AnimesPage = fetchAnimePage("/anime/", page)
 
-    override suspend fun getLatestUpdates(page: Int): AnimesPage = fetchAnimePage("/estrenos/", page)
+    override suspend fun getLatestUpdates(page: Int): AnimesPage = fetchAnimePage("/anime/", page)
 
     override fun getFilterList(): AnimeFilterList = AnimeFilterList(
         AnimeFilter.Header("Filtrar catálogo"),
