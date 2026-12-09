@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "Anime-JL Anipop"
-    versionCode = 1
+    versionCode = 2
     contentWarning = ContentWarning.MIXED
     libVersion = "16"
 
@@ -15,7 +15,7 @@ yuzono {
         name = "Anime-JL"
         id = 6843653112000000301L
         baseUrl = "https://www.anime-jl.net"
-        versionId = 1
+        versionId = 2
     }
 }
 

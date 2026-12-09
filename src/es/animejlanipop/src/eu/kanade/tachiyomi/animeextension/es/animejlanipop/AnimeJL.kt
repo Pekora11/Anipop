@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.animeextension.es.animejlanipop
 
+import android.content.SharedPreferences
+import androidx.preference.PreferenceScreen
 import aniyomi.lib.burstcloudextractor.BurstCloudExtractor
 import aniyomi.lib.megaextractor.MegaExtractor
 import aniyomi.lib.mp4uploadextractor.Mp4uploadExtractor
@@ -7,6 +9,7 @@ import aniyomi.lib.okruextractor.OkruExtractor
 import aniyomi.lib.universalextractor.UniversalExtractor
 import aniyomi.lib.voeextractor.VoeExtractor
 import aniyomi.lib.youruploadextractor.YourUploadExtractor
+import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
@@ -18,13 +21,30 @@ import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.source.AniSource
 import keiyoushi.source.model.SAnimeUpdate
+import keiyoushi.utils.addListPreference
+import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.useAsJsoup
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.Locale
 
 @Source
-abstract class AnimeJL : AniSource() {
+abstract class AnimeJL :
+    AniSource(),
+    ConfigurableAnimeSource {
+
+    private val preferences: SharedPreferences by getPreferencesLazy()
+
+    override fun setupPreferenceScreen(screen: PreferenceScreen) {
+        screen.addListPreference(
+            key = PREF_SERVER_KEY,
+            default = PREF_SERVER_AUTO,
+            title = "Servidor preferido",
+            summary = "%s",
+            entries = SERVER_NAMES,
+            entryValues = SERVER_VALUES,
+        )
+    }
 
     override val supportsLatest = true
 
@@ -165,7 +185,7 @@ abstract class AnimeJL : AniSource() {
         }
         if (players.isEmpty()) return emptyList()
 
-        return document.select("ul.CapiTnv li[data-id]")
+        val hosters = document.select("ul.CapiTnv li[data-id]")
             .filter { !it.hasClass("vip-locked") }
             .mapNotNull { item ->
                 val url = players[item.attr("data-id")]?.takeIf(String::isNotBlank) ?: return@mapNotNull null
@@ -182,6 +202,21 @@ abstract class AnimeJL : AniSource() {
                 )
             }
             .distinctBy(Hoster::hosterUrl)
+
+        // Mueve el servidor elegido al inicio y deja los demás detrás como respaldo.
+        val preferred = preferences.getString(PREF_SERVER_KEY, PREF_SERVER_AUTO).orEmpty()
+        if (preferred.isBlank()) return hosters
+
+        return hosters.sortedBy { hoster ->
+            if (hosterMatches(hoster, preferred)) 0 else 1
+        }
+    }
+
+    private fun hosterMatches(hoster: Hoster, preferred: String): Boolean {
+        val host = hoster.hosterUrl.toHttpUrlOrNull()?.host?.lowercase(Locale.ROOT).orEmpty()
+        val name = hoster.hosterName.lowercase(Locale.ROOT)
+        val aliases = SERVER_ALIASES[preferred].orEmpty()
+        return aliases.any { alias -> host.contains(alias) || name.contains(alias) }
     }
 
     override suspend fun fetchVideoList(hoster: Hoster): List<Video> {
@@ -233,6 +268,45 @@ abstract class AnimeJL : AniSource() {
     private val universal by lazy { UniversalExtractor(client) }
 
     private companion object {
+        const val PREF_SERVER_KEY = "preferred_server"
+        const val PREF_SERVER_AUTO = ""
+
+        val SERVER_NAMES = listOf(
+            "Automático (orden del sitio)",
+            "Gupload",
+            "Byse",
+            "BurstCloud",
+            "HGCloud",
+            "Mega",
+            "MP4Upload",
+            "OK.ru",
+            "VOE",
+            "YourUpload",
+        )
+        val SERVER_VALUES = listOf(
+            PREF_SERVER_AUTO,
+            "gupload",
+            "byse",
+            "burstcloud",
+            "hgcloud",
+            "mega",
+            "mp4upload",
+            "okru",
+            "voe",
+            "yourupload",
+        )
+        val SERVER_ALIASES = mapOf(
+            "gupload" to listOf("gupload"),
+            "byse" to listOf("byse"),
+            "burstcloud" to listOf("burstcloud"),
+            "hgcloud" to listOf("hgcloud"),
+            "mega" to listOf("mega.nz", "mega.co.nz", "mega"),
+            "mp4upload" to listOf("mp4upload"),
+            "okru" to listOf("ok.ru", "okru"),
+            "voe" to listOf("voe"),
+            "yourupload" to listOf("yourupload"),
+        )
+
         val EPISODES_REGEX = Regex("""var episodes\s*=\s*(\[.*?]);""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
         val EPISODE_REGEX = Regex("""\[(\d+(?:\.\d+)?)\s*,\s*"([^"]+)"""")
         val IFRAME_REGEX = Regex("""video\[(\d+)]\s*=\s*'<iframe[^>]*src="([^"]+)"""")
