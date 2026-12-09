@@ -296,7 +296,7 @@ abstract class Latanime :
         const val PREF_SERVER_KEY = "preferred_server"
         const val PREF_SERVER_AUTO = ""
 
-        val SERVER_NAMES = arrayOf(
+        val SERVER_NAMES = listOf(
             "Automático (orden del sitio)",
             "Dood",
             "Filemoon",
@@ -307,7 +307,7 @@ abstract class Latanime :
             "Uqload",
             "VOE",
         )
-        val SERVER_VALUES = arrayOf(
+        val SERVER_VALUES = listOf(
             PREF_SERVER_AUTO,
             "dood",
             "filemoon",
