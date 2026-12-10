@@ -1,9 +1,5 @@
 <div align="center">
 
-| Install on Anikku / Aniyomi | Build |
-|:---:|:---:|
-| [![Install](https://img.shields.io/badge/Click%20here%20to%20install%20repo-gray?style=flat&labelColor=red)](https://intradeus.github.io/http-protocol-redirector/?r=aniyomi://add-repo?url=https://raw.githubusercontent.com/Pekora11/Anipop-repo/repo/index.min.json) | ![CI](https://github.com/Pekora11/Anipop-extensions/actions/workflows/build_push.yml/badge.svg) |
-
 </div>
 
 # ![app icon](./.github/readme-images/app-icon.png) Anipop Extensions
