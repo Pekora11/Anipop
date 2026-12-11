@@ -6,8 +6,8 @@ plugins {
 
 yuzono {
     name = "Monoschinos Pop"
-    versionCode = 1
-    contentWarning = ContentWarning.MIXED
+    versionCode = 2
+    contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
     source {
@@ -15,7 +15,7 @@ yuzono {
         name = "Monoschinos Pop"
         id = 6843653112000000401L
         baseUrl = "https://monoschinos.st"
-        versionId = 1
+        versionId = 2
     }
 }
 
