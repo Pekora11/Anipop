@@ -271,8 +271,10 @@ abstract class DoramaExpress :
     }
 
     override suspend fun fetchVideoList(hoster: Hoster): List<Video> {
-        val url = hoster.hosterUrl
-        if (!url.startsWith("http")) return emptyList()
+        if (!hoster.hosterUrl.startsWith("http")) return emptyList()
+        // Doodstream y Lulu rotan de dominio y la web sigue incrustando espejos muertos
+        // (dsvplay.com, luluvdo.com...). Se corrige el host antes de pedir nada.
+        val url = mirrorUrl(hoster.hosterUrl)
 
         val host = url.toHttpUrlOrNull()?.host?.lowercase(Locale.ROOT).orEmpty()
         val referer = hoster.internalData.ifBlank { "$baseUrl/" }
@@ -305,6 +307,17 @@ abstract class DoramaExpress :
 
         // 3) Último recurso con WebView (Abyss y reproductores desconocidos).
         return attempt { universal.videosFromUrl(url, videoHeaders, prefix = prefix) }
+    }
+
+    // Reescribe los dominios caídos al espejo activo, conservando ruta y parámetros.
+    private fun mirrorUrl(url: String): String {
+        val parsed = url.toHttpUrlOrNull() ?: return url
+        val host = parsed.host.lowercase(Locale.ROOT)
+        val mirror = MIRROR_HOSTS.entries
+            .firstOrNull { (dead, _) -> host == dead || host.endsWith(".$dead") }
+            ?.value
+            ?: return url
+        return parsed.newBuilder().host(mirror).build().toString()
     }
 
     private suspend inline fun attempt(block: () -> List<Video>): List<Video> = try {
@@ -442,14 +455,37 @@ abstract class DoramaExpress :
             "okru" to listOf("ok.ru", "okru"),
             "abyss" to listOf("abyss", "hydrax", "short.icu"),
             "dood" to listOf(
-                "dsvplay", "ds2play", "ds2video", "dood", "d000d", "d0000d", "d0o0d", "do0od",
-                "do7go", "doply", "playmogo", "vide0", "vidply", "d-s.io",
+                "dsvplay", "ds2play", "ds2video", "dood", "doodstream", "my3cloud",
+                "d000d", "d0000d", "d0o0d", "do0od", "do7go", "doply", "playmogo",
+                "vide0", "vidply", "d-s.io",
             ),
-            "lulu" to listOf("lulu"),
+            "lulu" to listOf("lulu", "luluvido", "luplaylu", "lulustream"),
             "streamwish" to listOf("streamwish", "wishembed", "filelions", "strwish"),
             "vidhide" to listOf("vidhide", "ahvsh", "streamhide", "guccihide", "streamvid", "kinoger", "vhide"),
             "mp4upload" to listOf("mp4upload"),
             "yourupload" to listOf("yourupload", "yourup"),
+        )
+
+        // Espejos que ya no resuelven -> dominio activo (redirige al servidor real).
+        // Doodstream: dsvplay y compañía dejaron de existir; doodstream.com sigue siendo la entrada
+        // oficial y redirige al espejo vivo (hoy my3cloud.com).
+        // Lulu: luluvdo/luluvid dejaron de existir; luluvido.com sirve el reproductor actual.
+        val MIRROR_HOSTS = mapOf(
+            "dsvplay.com" to "doodstream.com",
+            "ds2play.com" to "doodstream.com",
+            "ds2video.com" to "doodstream.com",
+            "d000d.com" to "doodstream.com",
+            "d0000d.com" to "doodstream.com",
+            "d0o0d.com" to "doodstream.com",
+            "do0od.com" to "doodstream.com",
+            "do7go.com" to "doodstream.com",
+            "doply.net" to "doodstream.com",
+            "playmogo.com" to "doodstream.com",
+            "vide0.net" to "doodstream.com",
+            "vidply.com" to "doodstream.com",
+            "d-s.io" to "doodstream.com",
+            "luluvdo.com" to "luluvido.com",
+            "luluvid.com" to "luluvido.com",
         )
 
         val M3U8_REGEX = Regex("""["']((?:https?:)?//[^"'\s]+\.m3u8[^"'\s]*|/[^"'\s]+\.m3u8[^"'\s]*)["']""")
