@@ -86,7 +86,8 @@ abstract class DoramaExpress :
 
         val animes = results.mapNotNull { item ->
             val href = item.url?.trim().orEmpty()
-            if (!href.startsWith(baseUrl)) return@mapNotNull null
+            // El buscador también devuelve películas, pero esta extensión solo trabaja con series.
+            if (!href.startsWith("$baseUrl/serie/")) return@mapNotNull null
             val title = item.title?.trim().orEmpty()
             if (title.isBlank()) return@mapNotNull null
 
@@ -155,7 +156,11 @@ abstract class DoramaExpress :
                     ?.takeIf(String::isNotBlank)
                     ?.let { title = it }
 
-                document.selectFirst("meta[property=og:image]")?.attr("content")
+                (
+                    document.selectFirst(".yan-ficha-poster img[src]")
+                        ?: document.selectFirst(".ypp-hero-img[src]")
+                    )
+                    ?.let { image -> image.absUrl("src").ifBlank { image.attr("src") } }
                     ?.takeIf(String::isNotBlank)
                     ?.let { thumbnail_url = it }
 
@@ -222,7 +227,7 @@ abstract class DoramaExpress :
         val document = client.get(episodeUrl).useAsJsoup()
 
         val hosters = document.select("button.ypp-src[data-yan-act=pick-src][data-url]")
-            .filter { it.attr("data-locked") == "0" }
+            .filter { it.attr("data-locked") != "1" }
             .mapNotNull { button ->
                 val url = button.attr("data-url").trim()
                     .takeIf { it.startsWith("http") } ?: return@mapNotNull null
@@ -249,7 +254,7 @@ abstract class DoramaExpress :
     private fun languageLabel(button: org.jsoup.nodes.Element): String = when (button.closest("div[data-grid=server]")?.attr("data-lang")?.lowercase(Locale.ROOT)) {
         "mx" -> "Latino"
         "es" -> "Castellano"
-        "kr" -> "Subtitulado"
+        "kr", "cn", "th", "jp" -> "Subtitulado"
         else -> ""
     }
 

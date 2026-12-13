@@ -6,14 +6,14 @@ plugins {
 
 yuzono {
     name = "Doramaexpresso"
-    versionCode = 1
+    versionCode = 2
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
     source {
         lang = "es"
         name = "Doramaexpresso"
-        id = 6843653112000000401L
+        id = 6843653112000000501L
         baseUrl = "https://doramaexpress.com"
         versionId = 1
     }
