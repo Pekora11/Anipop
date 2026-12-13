@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "Doramaexpresso"
-    versionCode = 2
+    versionCode = 3
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
@@ -22,10 +22,12 @@ yuzono {
 dependencies {
     implementation(project(":lib:doodextractor"))
     implementation(project(":lib:filemoonextractor"))
+    implementation(project(":lib:luluextractor"))
     implementation(project(":lib:mp4uploadextractor"))
     implementation(project(":lib:okruextractor"))
     implementation(project(":lib:playlistutils"))
     implementation(project(":lib:streamwishextractor"))
+    implementation(project(":lib:unpacker"))
     implementation(project(":lib:universalextractor"))
     implementation(project(":lib:vidhideextractor"))
     implementation(project(":lib:youruploadextractor"))

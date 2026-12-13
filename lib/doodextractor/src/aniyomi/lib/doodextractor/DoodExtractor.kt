@@ -18,8 +18,10 @@ class DoodExtractor(private val client: OkHttpClient) {
         externalSubs: List<Track> = emptyList(),
     ): Video? {
         return runCatching {
-            val response = client.newCall(GET(url)).execute()
-            val newUrl = if (redirect) response.request.url.toString() else url
+            // Los enlaces /d/ (descarga) no contienen el reproductor; el embed está en /e/.
+            val embedUrl = url.replace(Regex("""/[dv]/"""), "/e/")
+            val response = client.newCall(GET(embedUrl, Headers.headersOf("User-Agent", USER_AGENT))).execute()
+            val newUrl = if (redirect) response.request.url.toString() else embedUrl
 
             val doodHost = getBaseUrl(newUrl)
             val content = response.body.string()
@@ -47,7 +49,7 @@ class DoodExtractor(private val client: OkHttpClient) {
             val videoUrlStart = client.newCall(
                 GET(
                     md5,
-                    Headers.headersOf("referer", newUrl),
+                    Headers.headersOf("referer", newUrl, "User-Agent", USER_AGENT),
                 ),
             ).execute().body.string()
             val videoUrl = "$videoUrlStart$randomString?token=$token&expiry=$expiry"
@@ -80,8 +82,14 @@ class DoodExtractor(private val client: OkHttpClient) {
     }
 
     // Método para obtener headers personalizados
+    // `host` ya incluye el esquema (https://host), no se debe anteponer otro "https://".
     private fun doodHeaders(host: String) = Headers.Builder().apply {
-        add("User-Agent", "Aniyomi")
-        add("Referer", "https://$host/")
+        add("User-Agent", USER_AGENT)
+        add("Referer", "${host.trimEnd('/')}/")
     }.build()
+
+    private companion object {
+        const val USER_AGENT = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+    }
 }

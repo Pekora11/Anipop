@@ -4,8 +4,10 @@ import android.content.SharedPreferences
 import androidx.preference.PreferenceScreen
 import aniyomi.lib.doodextractor.DoodExtractor
 import aniyomi.lib.filemoonextractor.FilemoonExtractor
+import aniyomi.lib.luluextractor.LuluExtractor
 import aniyomi.lib.mp4uploadextractor.Mp4uploadExtractor
 import aniyomi.lib.okruextractor.OkruExtractor
+import aniyomi.lib.playlistutils.PlaylistUtils
 import aniyomi.lib.streamwishextractor.StreamWishExtractor
 import aniyomi.lib.universalextractor.UniversalExtractor
 import aniyomi.lib.vidhideextractor.VidHideExtractor
@@ -17,7 +19,9 @@ import eu.kanade.tachiyomi.animesource.model.Hoster
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Video
+import eu.kanade.tachiyomi.network.GET
 import keiyoushi.annotation.Source
+import keiyoushi.lib.autoUnpacker
 import keiyoushi.network.get
 import keiyoushi.source.AniSource
 import keiyoushi.source.model.SAnimeUpdate
@@ -33,6 +37,7 @@ import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
 import java.util.Locale
+import kotlin.coroutines.cancellation.CancellationException
 
 @Source
 abstract class DoramaExpress :
@@ -274,41 +279,68 @@ abstract class DoramaExpress :
         val prefix = "${hoster.hosterName} · "
         val videoHeaders = headers.newBuilder().set("Referer", referer).build()
 
-        val videos = runCatching {
-            when {
-                host.contains("byse") || host.contains("filemoon") || host.contains("moonplayer") ->
-                    filemoon.videosFromUrl(url, prefix, videoHeaders, referer)
-
-                host.contains("morencius") || host.contains("earnvid") || host.contains("vidhide") ||
-                    host.contains("ahvsh") || host.contains("streamhide") ->
-                    vidHide.videosFromUrl(url) { "$prefix$it" }
-
-                host.contains("dsvplay") || host.contains("ds2play") || host.contains("dood") ->
-                    dood.videosFromUrl(url, prefix)
-
-                host == "ok.ru" || host.endsWith(".ok.ru") || host.contains("okru") ->
-                    okru.videosFromUrl(url, prefix)
-
-                host.contains("streamwish") || host.contains("wishembed") ||
-                    host.contains("filelions") || host.contains("strwish") ->
-                    streamWish.videosFromUrl(url) { "$prefix$it" }
-
-                host.contains("mp4upload") ->
-                    mp4upload.videosFromUrl(url, videoHeaders, prefix)
-
-                host.contains("yourupload") || host.contains("yourup") ->
-                    yourUpload.videoFromUrl(url, videoHeaders, prefix = prefix)
-
+        // 1) Extractor específico del servidor.
+        val server = serverOf(host)
+        val primary = attempt {
+            when (server) {
+                "filemoon" -> filemoon.videosFromUrl(url, prefix, videoHeaders, referer)
+                "earnvid", "vidhide" -> vidHide.videosFromUrl(url) { "$prefix$it" }
+                "dood" -> dood.videosFromUrl(url, prefix)
+                "lulu" -> lulu.videosFromUrl(url, prefix)
+                "okru" -> okru.videosFromUrl(url, prefix)
+                "streamwish" -> streamWish.videosFromUrl(url) { "$prefix$it" }
+                "mp4upload" -> mp4upload.videosFromUrl(url, videoHeaders, prefix)
+                "yourupload" -> yourUpload.videoFromUrl(url, videoHeaders, prefix = prefix)
                 else -> emptyList()
             }
-        }.getOrElse { emptyList() }
+        }
+        if (primary.isNotEmpty()) return primary
 
-        if (videos.isNotEmpty()) return videos
+        // 2) Respaldo: lee la página del reproductor (plana o empaquetada) y busca el m3u8.
+        //    Cubre Earnvid/Filemoon/Lulu cuando cambian de formato o de dominio.
+        if (server != "abyss" && server != "okru") {
+            val fallback = attempt { hlsFromEmbedPage(url, referer, prefix) }
+            if (fallback.isNotEmpty()) return fallback
+        }
 
-        // Earnvid, Abyss y otros reproductores propios: último recurso con WebView.
-        return runCatching {
-            universal.videosFromUrl(url, videoHeaders, prefix = prefix)
-        }.getOrElse { emptyList() }
+        // 3) Último recurso con WebView (Abyss y reproductores desconocidos).
+        return attempt { universal.videosFromUrl(url, videoHeaders, prefix = prefix) }
+    }
+
+    private suspend inline fun attempt(block: () -> List<Video>): List<Video> = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    private fun serverOf(host: String): String? {
+        if (host == "ok.ru" || host.endsWith(".ok.ru")) return "okru"
+        return SERVER_ALIASES.entries.firstOrNull { (key, aliases) ->
+            key != "okru" && aliases.any { alias -> host.contains(alias) }
+        }?.key
+    }
+
+    // Descarga el reproductor y busca cualquier playlist .m3u8 (también dentro de scripts packed).
+    private fun hlsFromEmbedPage(url: String, referer: String, prefix: String): List<Video> {
+        val pageUrl = url.toHttpUrl()
+        val pageHeaders = headers.newBuilder().set("Referer", referer).build()
+        val html = client.newCall(GET(url, pageHeaders)).execute().use { it.body.string() }
+
+        val texts = buildList {
+            if (html.contains("eval(function(p,a,c,k,e")) autoUnpacker(html)?.let(::add)
+            add(html)
+        }
+
+        val playlists = texts
+            .flatMap { text -> M3U8_REGEX.findAll(text.replace("\\/", "/")).map { it.groupValues[1] }.toList() }
+            .mapNotNull { pageUrl.resolve(it)?.toString() }
+            .distinct()
+
+        return playlists.flatMap { playlist ->
+            playlistUtils.extractFromHls(playlist, referer = url, videoNameGen = { quality -> "$prefix$quality" })
+        }
     }
 
     private val filemoon by lazy { FilemoonExtractor(client) }
@@ -319,6 +351,8 @@ abstract class DoramaExpress :
     private val mp4upload by lazy { Mp4uploadExtractor(client) }
     private val yourUpload by lazy { YourUploadExtractor(client) }
     private val universal by lazy { UniversalExtractor(client) }
+    private val lulu by lazy { LuluExtractor(client, headers) }
+    private val playlistUtils by lazy { PlaylistUtils(client, headers) }
 
     @Serializable
     private class SearchItem(
@@ -371,6 +405,7 @@ abstract class DoramaExpress :
             "Ok.ru",
             "Abyss",
             "Doodstream",
+            "Lulu",
             "StreamWish",
             "VidHide",
             "MP4Upload",
@@ -383,23 +418,41 @@ abstract class DoramaExpress :
             "okru",
             "abyss",
             "dood",
+            "lulu",
             "streamwish",
             "vidhide",
             "mp4upload",
             "yourupload",
         )
+
+        // Alias de host (o de nombre del botón) por servidor. Los espejos cambian a menudo:
+        // para añadir uno nuevo basta con agregar su dominio aquí.
         val SERVER_ALIASES = mapOf(
-            "earnvid" to listOf("morencius", "earnvid", "earnvids"),
-            "filemoon" to listOf("byse", "filemoon", "moonplayer"),
+            "earnvid" to listOf(
+                "morencius",
+                "earnvid",
+                "smoothpre",
+                "dhtpre",
+                "peytonepre",
+                "ryderjet",
+                "minochinos",
+                "dinisglows",
+            ),
+            "filemoon" to listOf("byse", "filemoon", "moonplayer", "fviplions", "f16px", "398fitus"),
             "okru" to listOf("ok.ru", "okru"),
-            "abyss" to listOf("abyss"),
-            "dood" to listOf("dsvplay", "ds2play", "dood"),
+            "abyss" to listOf("abyss", "hydrax", "short.icu"),
+            "dood" to listOf(
+                "dsvplay", "ds2play", "ds2video", "dood", "d000d", "d0000d", "d0o0d", "do0od",
+                "do7go", "doply", "playmogo", "vide0", "vidply", "d-s.io",
+            ),
+            "lulu" to listOf("lulu"),
             "streamwish" to listOf("streamwish", "wishembed", "filelions", "strwish"),
-            "vidhide" to listOf("vidhide", "ahvsh", "streamhide"),
+            "vidhide" to listOf("vidhide", "ahvsh", "streamhide", "guccihide", "streamvid", "kinoger", "vhide"),
             "mp4upload" to listOf("mp4upload"),
             "yourupload" to listOf("yourupload", "yourup"),
         )
 
+        val M3U8_REGEX = Regex("""["']((?:https?:)?//[^"'\s]+\.m3u8[^"'\s]*|/[^"'\s]+\.m3u8[^"'\s]*)["']""")
         val SEASON_REGEX = Regex("""-(\d+)x\d+/?$""")
         val EPISODE_NUMBER_REGEX = Regex("""[Tt](\d+)\s*[•·]\s*[Ee](\d+(?:\.\d+)?)""")
     }

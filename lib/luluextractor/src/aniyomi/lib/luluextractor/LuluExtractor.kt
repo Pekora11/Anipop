@@ -9,22 +9,29 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import java.util.regex.Pattern
 
-class LuluExtractor(private val client: OkHttpClient, headers: Headers) {
+class LuluExtractor(private val client: OkHttpClient, private val baseHeaders: Headers) {
 
-    private val headers = headers.newBuilder()
-        .add("Referer", "https://luluvdo.com/")
-        .add("Origin", "https://luluvdo.com")
-        .build()
+    // Referer/Origin se calculan por cada URL: Lulu usa muchos dominios espejo
+    // (luluvdo, lulustream, lulu.st...) y el m3u8 solo responde si coinciden con el embed.
+    // Se usa set() para reemplazar el Referer del sitio anfitrión; con add() se enviaban dos.
+    private fun requestHeaders(url: String): Headers {
+        val origin = url.toHttpUrl().let { "${it.scheme}://${it.host}" }
+        return baseHeaders.newBuilder()
+            .set("Referer", "$origin/")
+            .set("Origin", origin)
+            .build()
+    }
 
     // Credit: https://github.com/skoruppa/docchi-stremio-addon/blob/main/app/players/lulustream.py
     fun videosFromUrl(url: String, prefix: String): List<Video> {
         val videos = mutableListOf<Video>()
 
         try {
+            val headers = requestHeaders(url)
             val html = client.newCall(GET(url, headers)).execute().bodyString()
             val m3u8Url = extractM3u8Url(html) ?: return emptyList()
             val fixedUrl = fixM3u8Link(m3u8Url)
-            val quality = getResolution(fixedUrl)
+            val quality = getResolution(fixedUrl, headers)
 
             videos.add(Video(videoUrl = fixedUrl, videoTitle = "${prefix}Lulu - $quality", headers = headers))
         } catch (e: Exception) {
@@ -35,21 +42,18 @@ class LuluExtractor(private val client: OkHttpClient, headers: Headers) {
     }
 
     private fun extractM3u8Url(html: String): String? {
-        return when {
-            html.contains("eval(function(p,a,c,k,e") -> {
-                val unpacked = autoUnpacker(html) ?: return null
-                Pattern.compile("sources:\\[\\{file:\"([^\"]+)\"")
-                    .matcher(unpacked)
-                    .takeIf { it.find() }
-                    ?.group(1)
-            }
-            else -> {
-                Pattern.compile("sources: \\[\\{file:\"(https?://[^\"]+)\"")
-                    .matcher(html)
-                    .takeIf { it.find() }
-                    ?.group(1)
+        // Primero el script desempacado (si el reproductor viene ofuscado) y luego el HTML tal cual.
+        val candidates = buildList {
+            if (html.contains("eval(function(p,a,c,k,e")) autoUnpacker(html)?.let(::add)
+            add(html)
+        }
+        for (text in candidates) {
+            val normalized = text.replace("\\/", "/")
+            for (regex in SOURCE_REGEXES) {
+                regex.find(normalized)?.groupValues?.get(1)?.let { return it }
             }
         }
+        return null
     }
 
     private fun fixM3u8Link(link: String): String {
@@ -91,7 +95,7 @@ class LuluExtractor(private val client: OkHttpClient, headers: Headers) {
         return fixedLink.build().toString()
     }
 
-    private fun getResolution(m3u8Url: String): String = try {
+    private fun getResolution(m3u8Url: String, headers: Headers): String = try {
         val content = client.newCall(GET(m3u8Url, headers)).execute()
             .bodyString()
 
@@ -103,5 +107,13 @@ class LuluExtractor(private val client: OkHttpClient, headers: Headers) {
             ?: "Unknown"
     } catch (_: Exception) {
         "Unknown"
+    }
+
+    private companion object {
+        // Tolera espacios, comillas simples/dobles y el formato jwplayer o "file" suelto.
+        val SOURCE_REGEXES = listOf(
+            Regex("""sources\s*:\s*\[\s*\{\s*file\s*:\s*["'](https?://[^"']+)["']"""),
+            Regex("""["'](https?://[^"'\s]+\.m3u8[^"'\s]*)["']"""),
+        )
     }
 }
