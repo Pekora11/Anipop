@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "LatinoHentai"
-    versionCode = 2
+    versionCode = 3
     contentWarning = ContentWarning.NSFW
     libVersion = "14"
     theme = "dooplay"
