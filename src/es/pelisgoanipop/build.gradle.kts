@@ -6,14 +6,14 @@ plugins {
 
 yuzono {
     name = "PelisGO Anipop"
-    versionCode = 1
+    versionCode = 2
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
     source {
         lang = "es"
         name = "PelisGO"
-        id = 6843653112000000601L
+        id = 6843653112000000701L
         baseUrl = "https://pelisgo.online"
         versionId = 1
     }
