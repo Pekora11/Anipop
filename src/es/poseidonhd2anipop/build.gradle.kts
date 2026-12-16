@@ -6,14 +6,14 @@ plugins {
 
 yuzono {
     name = "PoseidonHD 2 Anipop"
-    versionCode = 2
+    versionCode = 3
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
     source {
         lang = "es"
         name = "PoseidonHD 2"
-        id = 6843653112000000501L
+        id = 6843653112000000601L
         baseUrl = "https://www.poseidonhd2.co"
         versionId = 1
     }
