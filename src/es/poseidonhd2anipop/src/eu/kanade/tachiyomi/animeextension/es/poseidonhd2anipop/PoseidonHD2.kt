@@ -183,7 +183,7 @@ abstract class PoseidonHD2 : AniSource() {
 
                 episodes += SEpisode.create().apply {
                     url = path
-                    name = episodeTitle ?: "Temporada $seasonNumber · Episodio $episodeNumber"
+                    name = episodeTitle ?: "Temporada $seasonNumber - Episodio $episodeNumber"
                     episode_number = counter.toFloat()
                     date_upload = 0L
                 }
@@ -212,7 +212,7 @@ abstract class PoseidonHD2 : AniSource() {
 
                 hosters += Hoster(
                     hosterUrl = url,
-                    hosterName = "$language · $server · $quality",
+                    hosterName = "$language - $server - $quality",
                     internalData = pageUrl,
                 )
             }
@@ -301,7 +301,7 @@ abstract class PoseidonHD2 : AniSource() {
         "vidhide" -> "VidHide"
         "filemoon" -> "Filemoon"
         "netu" -> "Netu"
-        else -> raw.replaceFirstChar { it.uppercase(Locale.ROOT) }
+        else -> raw.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
     }
 
     private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
