@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.animeextension.es.pelisgoanipop
 
+import android.content.SharedPreferences
+import androidx.preference.PreferenceScreen
 import aniyomi.lib.doodextractor.DoodExtractor
 import aniyomi.lib.filemoonextractor.FilemoonExtractor
 import aniyomi.lib.luluextractor.LuluExtractor
@@ -9,6 +11,7 @@ import aniyomi.lib.streamwishextractor.StreamWishExtractor
 import aniyomi.lib.universalextractor.UniversalExtractor
 import aniyomi.lib.vidhideextractor.VidHideExtractor
 import aniyomi.lib.voeextractor.VoeExtractor
+import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
 import eu.kanade.tachiyomi.animesource.model.Hoster
@@ -21,7 +24,9 @@ import keiyoushi.network.post
 import keiyoushi.network.rateLimit
 import keiyoushi.source.AniSource
 import keiyoushi.source.model.SAnimeUpdate
+import keiyoushi.utils.addListPreference
 import keiyoushi.utils.extractNextJs
+import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.useAsJsoup
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -38,7 +43,11 @@ import uy.kohesive.injekt.injectLazy
 import java.util.Locale
 
 @Source
-abstract class PelisGO : AniSource() {
+abstract class PelisGO :
+    AniSource(),
+    ConfigurableAnimeSource {
+
+    private val preferences: SharedPreferences by getPreferencesLazy()
 
     private val json: Json by injectLazy()
 
@@ -65,6 +74,17 @@ abstract class PelisGO : AniSource() {
     override fun headersBuilder() = super.headersBuilder()
         .set("Accept-Language", "es-ES,es;q=0.9")
         .set("Referer", "$baseUrl/")
+
+    override fun setupPreferenceScreen(screen: PreferenceScreen) {
+        screen.addListPreference(
+            key = PREF_SERVER_KEY,
+            default = PREF_SERVER_AUTO,
+            title = "Servidor preferido",
+            summary = "%s",
+            entries = SERVER_NAMES,
+            entryValues = SERVER_VALUES,
+        )
+    }
 
     // ============================== Catálogo ==============================
 
@@ -229,7 +249,7 @@ abstract class PelisGO : AniSource() {
         val response = requestStream(streamUrl, pageUrl) ?: return emptyList()
         val links = response["links"] as? JsonArray ?: return emptyList()
 
-        return links.mapNotNull { element ->
+        val hosters = links.mapNotNull { element ->
             val link = element as? JsonObject ?: return@mapNotNull null
             val url = link.str("url")?.takeIf { it.startsWith("http") } ?: return@mapNotNull null
             if (link.bool("locked") == true) return@mapNotNull null
@@ -238,7 +258,7 @@ abstract class PelisGO : AniSource() {
             val language = link.str("language")
             val quality = link.str("quality")
             val hosterName = listOfNotNull(language, server, quality)
-                .joinToString(" · ")
+                .joinToString(" - ")
                 .ifBlank { "Servidor" }
 
             Hoster(
@@ -247,6 +267,19 @@ abstract class PelisGO : AniSource() {
                 internalData = pageUrl,
             )
         }.distinctBy(Hoster::hosterUrl)
+
+        val preferred = preferences.getString(PREF_SERVER_KEY, PREF_SERVER_AUTO).orEmpty()
+        if (preferred.isBlank()) return hosters
+        return hosters.sortedBy { hoster ->
+            if (hosterMatches(hoster, preferred)) 0 else 1
+        }
+    }
+
+    private fun hosterMatches(hoster: Hoster, preferred: String): Boolean {
+        val host = hoster.hosterUrl.toHttpUrlOrNull()?.host?.lowercase(Locale.ROOT).orEmpty()
+        val name = hoster.hosterName.lowercase(Locale.ROOT)
+        val aliases = SERVER_ALIASES[preferred].orEmpty()
+        return aliases.any { alias -> host.contains(alias) || name.contains(alias) }
     }
 
     private suspend fun fetchMovieId(pageUrl: String): String? {
@@ -335,28 +368,28 @@ abstract class PelisGO : AniSource() {
                     listOf(Video(videoUrl = url, videoTitle = prefix, headers = streamHeaders))
 
                 host.contains("ok.ru") || host.contains("okru") ->
-                    okru.videosFromUrl(url, "$prefix · ")
+                    okru.videosFromUrl(url, "$prefix - ")
 
                 host.contains("playmogo") || host.contains("dood") ||
                     host.contains("ds2play") || host.contains("dsvplay") ->
                     dood.videosFromUrl(url, prefix)
 
                 host.contains("voe") ->
-                    voe.videosFromUrl(url, "$prefix · ")
+                    voe.videosFromUrl(url, "$prefix - ")
 
                 host.contains("filemoon") || host.contains("fviplions") ->
-                    filemoon.videosFromUrl(url, "$prefix · ", streamHeaders, referer)
+                    filemoon.videosFromUrl(url, "$prefix - ", streamHeaders, referer)
 
                 host.contains("lulu") ->
                     lulu.videosFromUrl(url, prefix)
 
                 host.contains("streamwish") || host.contains("wishembed") ||
                     host.contains("strwish") || host.contains("filelions") ->
-                    streamWish.videosFromUrl(url) { "$prefix · $it" }
+                    streamWish.videosFromUrl(url) { "$prefix - $it" }
 
                 host.contains("vidhide") || host.contains("streamhide") ||
                     host.contains("ahvsh") || host.contains("guccihide") ->
-                    vidHide.videosFromUrl(url) { "$prefix · $it" }
+                    vidHide.videosFromUrl(url) { "$prefix - $it" }
 
                 else -> universal.videosFromUrl(url, streamHeaders, prefix = prefix)
             }
@@ -370,7 +403,7 @@ abstract class PelisGO : AniSource() {
                 referer = referer,
                 masterHeaders = streamHeaders,
                 videoHeaders = streamHeaders,
-                videoNameGen = { quality -> if (quality.isBlank()) prefix else "$prefix · $quality" },
+                videoNameGen = { quality -> if (quality.isBlank()) prefix else "$prefix - $quality" },
             )
         }.getOrNull().orEmpty()
 
@@ -389,5 +422,38 @@ abstract class PelisGO : AniSource() {
         val JSON_MEDIA_TYPE = "application/json".toMediaType()
         val PATH_REGEX = Regex("""^/(movies|series)/[^/]+/?$""")
         val TOTAL_PAGES_REGEX = Regex("""totalPages\D{0,10}(\d+)""")
+
+        const val PREF_SERVER_KEY = "preferred_server"
+        const val PREF_SERVER_AUTO = ""
+
+        val SERVER_NAMES = listOf(
+            "Automático (orden del sitio)",
+            "Ok.ru",
+            "Doodstream",
+            "Voe",
+            "Filemoon",
+            "Lulu",
+            "StreamWish",
+            "VidHide",
+        )
+        val SERVER_VALUES = listOf(
+            PREF_SERVER_AUTO,
+            "okru",
+            "dood",
+            "voe",
+            "filemoon",
+            "lulu",
+            "streamwish",
+            "vidhide",
+        )
+        val SERVER_ALIASES = mapOf(
+            "okru" to listOf("ok.ru", "okru"),
+            "dood" to listOf("playmogo", "dood", "ds2play", "dsvplay"),
+            "voe" to listOf("voe"),
+            "filemoon" to listOf("filemoon", "fviplions"),
+            "lulu" to listOf("lulu"),
+            "streamwish" to listOf("streamwish", "wishembed", "strwish", "filelions"),
+            "vidhide" to listOf("vidhide", "streamhide", "ahvsh", "guccihide"),
+        )
     }
 }

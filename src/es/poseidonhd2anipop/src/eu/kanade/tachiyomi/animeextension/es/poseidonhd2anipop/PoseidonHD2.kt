@@ -1,11 +1,14 @@
 package eu.kanade.tachiyomi.animeextension.es.poseidonhd2anipop
 
+import android.content.SharedPreferences
+import androidx.preference.PreferenceScreen
 import aniyomi.lib.doodextractor.DoodExtractor
 import aniyomi.lib.filemoonextractor.FilemoonExtractor
 import aniyomi.lib.streamwishextractor.StreamWishExtractor
 import aniyomi.lib.universalextractor.UniversalExtractor
 import aniyomi.lib.vidhideextractor.VidHideExtractor
 import aniyomi.lib.voeextractor.VoeExtractor
+import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
@@ -18,6 +21,8 @@ import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.AniSource
 import keiyoushi.source.model.SAnimeUpdate
+import keiyoushi.utils.addListPreference
+import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.useAsJsoup
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -31,7 +36,11 @@ import uy.kohesive.injekt.injectLazy
 import java.util.Locale
 
 @Source
-abstract class PoseidonHD2 : AniSource() {
+abstract class PoseidonHD2 :
+    AniSource(),
+    ConfigurableAnimeSource {
+
+    private val preferences: SharedPreferences by getPreferencesLazy()
 
     private val json: Json by injectLazy()
 
@@ -49,6 +58,17 @@ abstract class PoseidonHD2 : AniSource() {
     override fun headersBuilder() = super.headersBuilder()
         .set("Accept-Language", "es-ES,es;q=0.9")
         .set("Referer", "$baseUrl/")
+
+    override fun setupPreferenceScreen(screen: PreferenceScreen) {
+        screen.addListPreference(
+            key = PREF_SERVER_KEY,
+            default = PREF_SERVER_AUTO,
+            title = "Servidor preferido",
+            summary = "%s",
+            entries = SERVER_NAMES,
+            entryValues = SERVER_VALUES,
+        )
+    }
 
     // ============================== Catálogo ==============================
 
@@ -218,7 +238,20 @@ abstract class PoseidonHD2 : AniSource() {
             }
         }
 
-        return hosters.distinctBy(Hoster::hosterUrl)
+        val distinct = hosters.distinctBy(Hoster::hosterUrl)
+        val preferred = preferences.getString(PREF_SERVER_KEY, PREF_SERVER_AUTO).orEmpty()
+        if (preferred.isBlank()) return distinct
+
+        return distinct.sortedBy { hoster ->
+            if (hosterMatches(hoster, preferred)) 0 else 1
+        }
+    }
+
+    private fun hosterMatches(hoster: Hoster, preferred: String): Boolean {
+        val host = hoster.hosterUrl.toHttpUrlOrNull()?.host?.lowercase(Locale.ROOT).orEmpty()
+        val name = hoster.hosterName.lowercase(Locale.ROOT)
+        val aliases = SERVER_ALIASES[preferred].orEmpty()
+        return aliases.any { alias -> host.contains(alias) || name.contains(alias) }
     }
 
     override suspend fun fetchVideoList(hoster: Hoster): List<Video> {
@@ -333,6 +366,33 @@ abstract class PoseidonHD2 : AniSource() {
     }
 
     private companion object {
+        const val PREF_SERVER_KEY = "preferred_server"
+        const val PREF_SERVER_AUTO = ""
+
+        val SERVER_NAMES = listOf(
+            "Automático (orden del sitio)",
+            "Voe",
+            "Doodstream",
+            "StreamWish",
+            "Filemoon",
+            "VidHide",
+        )
+        val SERVER_VALUES = listOf(
+            PREF_SERVER_AUTO,
+            "voe",
+            "dood",
+            "streamwish",
+            "filemoon",
+            "vidhide",
+        )
+        val SERVER_ALIASES = mapOf(
+            "voe" to listOf("voe"),
+            "dood" to listOf("dood", "doo.lat", "dsvplay", "ds2play"),
+            "streamwish" to listOf("streamwish", "strwish", "swish", "wishembed", "sfastwish"),
+            "filemoon" to listOf("filemoon", "fviplions"),
+            "vidhide" to listOf("vidhide", "hglink", "dhtpre"),
+        )
+
         val LANGUAGES = listOf(
             "latino" to "Latino",
             "spanish" to "Español",
