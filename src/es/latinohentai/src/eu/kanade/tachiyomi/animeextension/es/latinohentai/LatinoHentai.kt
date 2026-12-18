@@ -460,9 +460,12 @@ abstract class LatinoHentai :
         return listOf(Video(videoUrl = videoUrl, videoTitle = videoTitle, headers = videoHeaders))
     }
 
-    private fun Element.getImageUrl(): String? = listOf("src", "data-src", "data-lazy-src")
-        .firstNotNullOfOrNull { attr -> absUrl(attr).takeIf(String::isNotBlank) }
-        ?: attr("abs:srcset").takeIf(String::isNotBlank)?.substringBefore(' ')
+    private fun Element.getImageUrl(): String? {
+        val image = if (tagName() == "img") this else selectFirst("img") ?: this
+        return listOf("src", "data-src", "data-lazy-src")
+            .firstNotNullOfOrNull { attr -> image.absUrl(attr).takeIf(String::isNotBlank) }
+            ?: image.attr("abs:srcset").takeIf(String::isNotBlank)?.substringBefore(' ')
+    }
 
     private fun parseDate(text: String): Long {
         val clean = DATE_REGEX.find(text)?.let { match ->
