@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.animeextension.es.hentaianipop
 
+import android.content.SharedPreferences
+import androidx.preference.PreferenceScreen
 import aniyomi.lib.megaextractor.MegaExtractor
 import aniyomi.lib.mp4uploadextractor.Mp4uploadExtractor
 import aniyomi.lib.playlistutils.PlaylistUtils
@@ -8,6 +10,7 @@ import aniyomi.lib.universalextractor.UniversalExtractor
 import aniyomi.lib.vidhideextractor.VidHideExtractor
 import aniyomi.lib.voeextractor.VoeExtractor
 import aniyomi.lib.youruploadextractor.YourUploadExtractor
+import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
@@ -20,15 +23,34 @@ import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.AniSource
 import keiyoushi.source.model.SAnimeUpdate
+import keiyoushi.utils.addListPreference
+import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.useAsJsoup
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import org.jsoup.nodes.Document
+import java.util.Locale
 
 @Source
-abstract class HentaiAnipop : AniSource() {
+abstract class HentaiAnipop :
+    AniSource(),
+    ConfigurableAnimeSource {
 
     override val supportsLatest = true
+
+    private val preferences: SharedPreferences by getPreferencesLazy()
+
+    override fun setupPreferenceScreen(screen: PreferenceScreen) {
+        screen.addListPreference(
+            key = PREF_SERVER_KEY,
+            default = PREF_SERVER_AUTO,
+            title = "Servidor preferido",
+            summary = "%s",
+            entries = SERVER_NAMES,
+            entryValues = SERVER_VALUES,
+        )
+    }
 
     private val voe by lazy { VoeExtractor(client, headers) }
     private val streamWish by lazy { StreamWishExtractor(client, headers) }
@@ -192,7 +214,20 @@ abstract class HentaiAnipop : AniSource() {
                 }
         }
 
-        return hosters.distinctBy(Hoster::hosterUrl)
+        val uniqueHosters = hosters.distinctBy(Hoster::hosterUrl)
+        val preferred = preferences.getString(PREF_SERVER_KEY, PREF_SERVER_AUTO).orEmpty()
+        if (preferred.isBlank()) return uniqueHosters
+
+        return uniqueHosters.sortedBy { hoster ->
+            if (hosterMatches(hoster, preferred)) 0 else 1
+        }
+    }
+
+    private fun hosterMatches(hoster: Hoster, preferred: String): Boolean {
+        val host = hoster.hosterUrl.toHttpUrlOrNull()?.host?.lowercase(Locale.ROOT).orEmpty()
+        val name = hoster.hosterName.lowercase(Locale.ROOT)
+        val aliases = SERVER_ALIASES[preferred].orEmpty()
+        return aliases.any { alias -> host.contains(alias) || name.contains(alias) }
     }
 
     private fun langPrefix(lang: String): String = when (lang) {
@@ -270,6 +305,39 @@ abstract class HentaiAnipop : AniSource() {
     private fun AnimeFilter.Select<String>.selectedSlug(): String? = GENRES.getOrNull(state)?.second
 
     private companion object {
+        const val PREF_SERVER_KEY = "preferred_server"
+        const val PREF_SERVER_AUTO = ""
+
+        val SERVER_NAMES = arrayOf(
+            "Automático (orden del sitio)",
+            "Dotanborito",
+            "Voe",
+            "StreamWish",
+            "VidHide",
+            "Mp4Upload",
+            "YourUpload",
+            "Mega",
+        )
+        val SERVER_VALUES = arrayOf(
+            PREF_SERVER_AUTO,
+            "dotanborito",
+            "voe",
+            "streamwish",
+            "vidhide",
+            "mp4upload",
+            "yourupload",
+            "mega",
+        )
+        val SERVER_ALIASES = mapOf(
+            "dotanborito" to listOf("dotanborito"),
+            "voe" to listOf("voe"),
+            "streamwish" to listOf("streamwish", "wishembed", "strwish", "ghbrisk", "filelions"),
+            "vidhide" to listOf("vidhide", "streamhide", "ahvsh", "guccihide", "ryderjet"),
+            "mp4upload" to listOf("mp4upload"),
+            "yourupload" to listOf("yourupload"),
+            "mega" to listOf("mega.nz", "mega.co.nz", "mega"),
+        )
+
         val GENRES = listOf(
             "Todos" to "",
             "3D" to "3d",
