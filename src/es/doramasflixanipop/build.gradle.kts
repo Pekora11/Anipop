@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "Doramasflix Anipop"
-    versionCode = 13
+    versionCode = 14
     contentWarning = ContentWarning.SAFE
     libVersion = "14"
 

@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "TVAnime Anipop"
-    versionCode = 8
+    versionCode = 9
     contentWarning = ContentWarning.NSFW
     libVersion = "14"
 

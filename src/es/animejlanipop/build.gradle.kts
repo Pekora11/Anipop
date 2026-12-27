@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "Anime-JL Anipop"
-    versionCode = 3
+    versionCode = 4
     contentWarning = ContentWarning.MIXED
     libVersion = "16"
 
