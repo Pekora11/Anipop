@@ -6,14 +6,14 @@ plugins {
 
 yuzono {
     name = "Hentai Anipop"
-    versionCode = 1
+    versionCode = 2
     contentWarning = ContentWarning.NSFW
     libVersion = "16"
 
     source {
         lang = "es"
         name = "Hentai Anipop"
-        id = 6843653112000000701L
+        id = 6843653112000000901L
         baseUrl = "https://hentaila.com"
         versionId = 1
     }
