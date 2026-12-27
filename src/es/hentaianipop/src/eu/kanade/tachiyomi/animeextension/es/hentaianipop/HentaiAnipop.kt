@@ -308,7 +308,7 @@ abstract class HentaiAnipop :
         const val PREF_SERVER_KEY = "preferred_server"
         const val PREF_SERVER_AUTO = ""
 
-        val SERVER_NAMES = arrayOf(
+        val SERVER_NAMES = listOf(
             "Automático (orden del sitio)",
             "Dotanborito",
             "Voe",
@@ -318,7 +318,7 @@ abstract class HentaiAnipop :
             "YourUpload",
             "Mega",
         )
-        val SERVER_VALUES = arrayOf(
+        val SERVER_VALUES = listOf(
             PREF_SERVER_AUTO,
             "dotanborito",
             "voe",
