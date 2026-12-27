@@ -6,7 +6,7 @@ plugins {
 
 yuzono {
     name = "Monoschinos Pop"
-    versionCode = 3
+    versionCode = 4
     contentWarning = ContentWarning.SAFE
     libVersion = "16"
 
