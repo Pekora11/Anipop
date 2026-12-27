@@ -100,7 +100,7 @@ abstract class UnderHentai : AniSource() {
     ): SAnimeUpdate {
         if (!fetchDetails && !fetchEpisodes) return SAnimeUpdate(anime, episodes)
 
-        val document = client.get(baseUrl + anime.url).useAsJsoup()
+        val document = client.get("$baseUrl${anime.url}?hl=es").useAsJsoup()
         return SAnimeUpdate(
             anime = if (fetchDetails) anime.apply { parseDetails(document) } else anime,
             episodes = if (fetchEpisodes) parseEpisodes(document, anime.url) else episodes,
@@ -202,7 +202,7 @@ abstract class UnderHentai : AniSource() {
         val seriesPath = episode.url.substringBefore('#')
         val number = EPISODE_NUMBER_REGEX.find(episode.url.substringAfter('#', ""))
             ?.groupValues?.get(1)?.toIntOrNull()
-        val document = client.get(baseUrl + seriesPath).useAsJsoup()
+        val document = client.get("$baseUrl$seriesPath?hl=es").useAsJsoup()
         val box = document.select("main .ep-list .ep-box").firstOrNull { candidate ->
             val header = candidate.selectFirst(".ep-header")?.text().orEmpty()
             EPISODE_NUMBER_REGEX.find(header)?.groupValues?.get(1)?.toIntOrNull() == number
@@ -220,10 +220,13 @@ abstract class UnderHentai : AniSource() {
 
     private suspend fun hostersFromWatchPage(watchUrl: String, variantLabel: String = ""): List<Hoster> {
         val document = client.get(watchUrl).useAsJsoup()
-        val tabNames = document.select(".server-section a.label:not(.label-locked)[data-bs-target]")
-            .associate { link ->
-                link.attr("data-bs-target").trimStart('#') to link.text().trim()
+        val tabNames = document.select(".server-section a.label:not(.label-locked)")
+            .mapNotNull { link ->
+                val target = link.attr("data-bs-target").ifBlank { link.attr("href") }
+                    .trim().trimStart('#').takeIf(String::isNotBlank)
+                target?.to(link.text().trim())
             }
+            .toMap()
 
         return document.select(".tab-content .tab-pane iframe[src], .tab-content .tab-pane iframe[data-src]")
             .mapNotNull { iframe ->
@@ -252,7 +255,7 @@ abstract class UnderHentai : AniSource() {
 
         return runCatching {
             when {
-                host.contains("lulu") -> luluExtractor.videosFromUrl(url, "")
+                LULU_HOSTS.any(host::contains) -> luluExtractor.videosFromUrl(url, "")
                 url.substringBefore('?').endsWith(".m3u8", true) ||
                     url.substringBefore('?').endsWith(".mp4", true) ->
                     listOf(Video(videoUrl = url, videoTitle = hosterName, headers = videoHeaders))
@@ -271,7 +274,7 @@ abstract class UnderHentai : AniSource() {
     private fun serverForHost(url: String): String {
         val host = url.toHttpUrlOrNull()?.host?.lowercase(Locale.ROOT).orEmpty()
         return when {
-            host.contains("lulu") -> "LuluStream"
+            LULU_HOSTS.any(host::contains) -> "LuluStream"
             host.isBlank() -> "UnderHentai"
             else -> host.substringBefore('.').replaceFirstChar { it.uppercase(Locale.ROOT) }
         }
@@ -299,6 +302,7 @@ abstract class UnderHentai : AniSource() {
 
     private companion object {
         val NON_SERIES_PATHS = listOf("/genre/", "/watch/", "/page/", "/index/", "/login", "/search")
+        val LULU_HOSTS = listOf("lulu", "luplaylu", "luluvido", "lulustream")
         val EPISODE_NUMBER_REGEX = Regex("""(\d+)""")
 
         val GENRE_LABELS = arrayOf(
