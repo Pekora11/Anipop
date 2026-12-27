@@ -103,7 +103,7 @@ abstract class UnderHentai : AniSource() {
         val document = client.get(baseUrl + anime.url).useAsJsoup()
         return SAnimeUpdate(
             anime = if (fetchDetails) anime.apply { parseDetails(document) } else anime,
-            episodes = if (fetchEpisodes) parseEpisodes(document) else episodes,
+            episodes = if (fetchEpisodes) parseEpisodes(document, anime.url) else episodes,
         )
     }
 
@@ -152,33 +152,32 @@ abstract class UnderHentai : AniSource() {
         }
     }
 
-    private fun parseEpisodes(document: Document): List<SEpisode> = document
-        .select("main .ep-list .ep-box")
-        .flatMap { box ->
-            val epTitle = box.selectFirst(".ep-header")?.text()?.trim().orEmpty()
-            val number = EPISODE_NUMBER_REGEX.find(epTitle)?.groupValues?.get(1)?.toFloatOrNull() ?: 0F
+    private fun parseEpisodes(document: Document, seriesPath: String): List<SEpisode> {
+        val path = seriesPath.substringBefore('#')
+        return document.select("main .ep-list .ep-box").mapNotNull { box ->
+            val epTitle = box.selectFirst(".ep-header")?.text()?.trim()?.takeIf(String::isNotBlank)
+                ?: return@mapNotNull null
+            if (box.selectFirst("a[href*='/watch/']") == null) return@mapNotNull null
+            val number = EPISODE_NUMBER_REGEX.find(epTitle)?.groupValues?.get(1)?.toIntOrNull() ?: 0
 
-            box.select(".variant-actions").mapNotNull { actions ->
-                val watch = actions.selectFirst("a[href*='/watch/']") ?: return@mapNotNull null
-                val url = watch.attr("href").takeIf(String::isNotBlank)
-                    ?.let { baseUrl.toHttpUrl().resolve(it)?.toString() }
-                    ?.removePrefix(baseUrl) ?: return@mapNotNull null
-
-                val meta = actions.previousElementSibling()?.takeIf { "variant-meta" in it.classNames() }
-                val variant = meta?.previousElementSibling()?.takeIf { "variant-header" in it.classNames() }
-                val language = subtitleLanguage(meta)
-                val badge = variant?.selectFirst(".variant-badge")?.text()?.trim().orEmpty()
-                val suffix = listOfNotNull(language, badge.takeIf(String::isNotBlank)).joinToString(" · ")
-
-                SEpisode.create().apply {
-                    this.url = url
-                    name = if (suffix.isBlank()) epTitle else "$epTitle [$suffix]"
-                    episode_number = number
-                }
+            SEpisode.create().apply {
+                url = "$path#$number"
+                name = epTitle
+                episode_number = number.toFloat()
             }
         }
-        .distinctBy(SEpisode::url)
-        .sortedWith(compareBy(SEpisode::episode_number, SEpisode::url))
+            .distinctBy(SEpisode::url)
+            .sortedBy(SEpisode::episode_number)
+    }
+
+    private fun variantLabelFor(actions: Element): String {
+        val meta = actions.previousElementSibling()?.takeIf { "variant-meta" in it.classNames() }
+        val variant = meta?.previousElementSibling()?.takeIf { "variant-header" in it.classNames() }
+        val language = subtitleLanguage(meta)
+        val badge = variant?.selectFirst(".variant-badge")?.text()?.trim().orEmpty()
+        val format = if (language == "Raw") "Raw" else "Sub $language"
+        return listOfNotNull(format, badge.takeIf(String::isNotBlank)).joinToString(" · ")
+    }
 
     private fun subtitleLanguage(meta: Element?): String {
         val subs = meta?.select(".meta-item")
@@ -195,8 +194,32 @@ abstract class UnderHentai : AniSource() {
     // ============================== Servidores y vídeos ==============================
 
     override suspend fun fetchHosterList(episode: SEpisode): List<Hoster> {
-        val episodeUrl = baseUrl + episode.url
-        val document = client.get(episodeUrl).useAsJsoup()
+        // Compatibilidad con episodios guardados antes de agrupar las variantes.
+        if (episode.url.contains("/watch/")) {
+            return runCatching { hostersFromWatchPage(baseUrl + episode.url) }.getOrElse { emptyList() }
+        }
+
+        val seriesPath = episode.url.substringBefore('#')
+        val number = EPISODE_NUMBER_REGEX.find(episode.url.substringAfter('#', ""))
+            ?.groupValues?.get(1)?.toIntOrNull()
+        val document = client.get(baseUrl + seriesPath).useAsJsoup()
+        val box = document.select("main .ep-list .ep-box").firstOrNull { candidate ->
+            val header = candidate.selectFirst(".ep-header")?.text().orEmpty()
+            EPISODE_NUMBER_REGEX.find(header)?.groupValues?.get(1)?.toIntOrNull() == number
+        } ?: return emptyList()
+
+        return box.select(".variant-actions").flatMap { actions ->
+            val watchHref = actions.selectFirst("a[href*='/watch/']")?.attr("href")?.trim()
+                ?.takeIf(String::isNotBlank) ?: return@flatMap emptyList()
+            val watchUrl = baseUrl.toHttpUrl().resolve(watchHref)?.toString() ?: return@flatMap emptyList()
+            runCatching { hostersFromWatchPage(watchUrl, variantLabelFor(actions)) }
+                .getOrElse { emptyList() }
+        }
+            .distinctBy { it.hosterName to it.hosterUrl }
+    }
+
+    private suspend fun hostersFromWatchPage(watchUrl: String, variantLabel: String = ""): List<Hoster> {
+        val document = client.get(watchUrl).useAsJsoup()
         val tabNames = document.select(".server-section a.label:not(.label-locked)[data-bs-target]")
             .associate { link ->
                 link.attr("data-bs-target").trimStart('#') to link.text().trim()
@@ -208,14 +231,14 @@ abstract class UnderHentai : AniSource() {
                 val url = raw.takeIf(String::isNotBlank)
                     ?.let { baseUrl.toHttpUrl().resolve(it)?.toString() } ?: return@mapNotNull null
                 val paneId = iframe.parent()?.id().orEmpty()
+                val serverName = tabNames[paneId]?.takeIf(String::isNotBlank) ?: serverForHost(url)
 
                 Hoster(
                     hosterUrl = url,
-                    hosterName = tabNames[paneId]?.takeIf(String::isNotBlank) ?: serverForHost(url),
-                    internalData = episodeUrl,
+                    hosterName = listOf(serverName, variantLabel.takeIf(String::isNotBlank)).joinToString(" · "),
+                    internalData = watchUrl,
                 )
             }
-            .distinctBy(Hoster::hosterUrl)
     }
 
     override suspend fun fetchVideoList(hoster: Hoster): List<Video> {
@@ -224,24 +247,24 @@ abstract class UnderHentai : AniSource() {
 
         val referer = hoster.internalData.ifBlank { "$baseUrl/" }
         val host = url.toHttpUrlOrNull()?.host?.lowercase(Locale.ROOT).orEmpty()
-        val prefix = "UnderHentai · ${hoster.hosterName} - "
+        val hosterName = hoster.hosterName.ifBlank { serverForHost(url) }
         val videoHeaders = headers.newBuilder().set("Referer", referer).build()
 
         return runCatching {
             when {
-                host.contains("lulu") -> luluExtractor.videosFromUrl(url, prefix)
+                host.contains("lulu") -> luluExtractor.videosFromUrl(url, "")
                 url.substringBefore('?').endsWith(".m3u8", true) ||
                     url.substringBefore('?').endsWith(".mp4", true) ->
-                    listOf(
-                        Video(
-                            videoUrl = url,
-                            videoTitle = prefix.trimEnd(' ', '-'),
-                            headers = videoHeaders,
-                        ),
-                    )
-                else -> universalExtractor.videosFromUrl(url, videoHeaders, prefix = prefix)
+                    listOf(Video(videoUrl = url, videoTitle = hosterName, headers = videoHeaders))
+                else -> universalExtractor.videosFromUrl(url, videoHeaders)
             }
         }.getOrElse { emptyList() }
+            .map { video ->
+                val quality = video.videoTitle.substringAfterLast(" - ", video.videoTitle)
+                video.copy(
+                    videoTitle = if (quality.isNotBlank()) "$hosterName - $quality" else hosterName,
+                )
+            }
             .distinctBy(Video::videoUrl)
     }
 
