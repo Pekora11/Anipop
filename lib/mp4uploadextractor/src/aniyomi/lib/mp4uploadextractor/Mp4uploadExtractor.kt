@@ -17,6 +17,19 @@ class Mp4uploadExtractor(private val client: OkHttpClient) {
 
         val doc = client.newCall(GET(url, newHeaders)).execute().asJsoup()
 
+        // New player: <video src="..."> is present directly in the HTML.
+        val directUrl = doc.selectFirst("video[src], source[src]")?.attr("abs:src")
+            ?.takeIf { it.startsWith("http") }
+            ?: doc.selectFirst("video[src], source[src]")?.attr("src")
+                ?.takeIf { it.startsWith("http") }
+
+        if (directUrl != null) {
+            val resolution = QUALITY_REGEX.find(doc.html())?.groupValues?.let { "${it[1]}p" }
+                ?: "Unknown resolution"
+            val quality = "${prefix}Mp4Upload - $resolution$suffix"
+            return listOf(Video(videoUrl = directUrl, videoTitle = quality, headers = newHeaders))
+        }
+
         val script = doc.selectFirst("script:containsData(eval):containsData(p,a,c,k,e,d)")?.data()
             ?.let(JsUnpacker::unpackAndCombine)
             ?: doc.selectFirst("script:containsData(player.src)")?.data()
